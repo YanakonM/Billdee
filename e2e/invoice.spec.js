@@ -2,6 +2,26 @@ import { test, expect } from '@playwright/test';
 import { openApp, goTo, fillManualItem, expectToast } from './helpers.js';
 
 test.describe('สร้างใบเสร็จ', () => {
+  test('ประวัติใบเสร็จสรุปตัดยอดตามรอบเดือน และเลือกดูรายการในรอบได้', async ({ page }) => {
+    await openApp(page);
+    await goTo(page, '/create-invoice', 'สร้างใบเสร็จ');
+    await fillManualItem(page, { description: 'รายการรอบเดือน 1', price: 100 });
+    await page.getByRole('button', { name: 'บันทึก', exact: true }).click();
+    await expectToast(page, 'บันทึกใบเสร็จสำเร็จ');
+
+    await goTo(page, '/create-invoice', 'สร้างใบเสร็จ');
+    await fillManualItem(page, { description: 'รายการรอบเดือน 2', price: 200 });
+    await page.getByRole('button', { name: 'บันทึก', exact: true }).click();
+    await expectToast(page, 'บันทึกใบเสร็จสำเร็จ');
+
+    const monthlyRow = page.locator('.monthly-summary-table tbody tr').first();
+    await expect(monthlyRow).toContainText('2');
+    await expect(monthlyRow).toContainText('300.00');
+    await monthlyRow.getByRole('button', { name: 'ดูรายการ', exact: true }).click();
+    await expect(monthlyRow.getByRole('button', { name: 'แสดงทั้งหมด', exact: true })).toBeVisible();
+    await expect(page.locator('.data-table tbody tr')).toHaveCount(2);
+  });
+
   test('บันทึกใบเสร็จแรก → เลข INV-000001 โผล่ในประวัติ', async ({ page }) => {
     await openApp(page);
     await goTo(page, '/create-invoice', 'สร้างใบเสร็จ');

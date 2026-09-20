@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Header from '../components/Layout/Header';
 import Modal from '../components/Common/Modal';
 import { db, updateStock } from '../db/database';
 import { useApp } from '../context/AppContext';
 import { formatNumber, formatDateShort, formatDateThai, bahtText, formatBranch, escapeHtml } from '../utils/helpers';
+import { formatBillingMonth, summarizeInvoicesByMonth } from '../utils/monthlySummary';
 import { PAPER_SIZE_OPTIONS, PRINT_ITEMS_PER_PAGE, getPaperConfig, isDotMatrixPaper, paginatePrintItems, printHtml } from '../utils/print';
 import {
   Search, FileText, Eye, Printer, Trash2, Filter,
@@ -19,6 +20,7 @@ export default function InvoiceHistory() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [sourceFilter, setSourceFilter] = useState('all'); // all | manual | quotation
+  const [monthFilter, setMonthFilter] = useState('all');
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [showPreview, setShowPreview] = useState(false);
   const [paperSize, setPaperSize] = useState('A4');
@@ -109,8 +111,13 @@ export default function InvoiceHistory() {
     const matchSource = sourceFilter === 'all' ||
       (sourceFilter === 'quotation' && !!inv.fromQuotation) ||
       (sourceFilter === 'manual' && !inv.fromQuotation);
-    return matchSearch && matchStatus && matchSource;
+    const matchMonth = monthFilter === 'all' || inv.date?.slice(0, 7) === monthFilter;
+    return matchSearch && matchStatus && matchSource && matchMonth;
   });
+
+  // These are period-close figures: one independent total per calendar month.
+  // They intentionally use all receipt history, not the search/status filters.
+  const monthlySummaries = useMemo(() => summarizeInvoicesByMonth(invoices), [invoices]);
 
   // ยอดรวม counts only active documents — cancelled ones are excluded.
   const totalAmount = filtered
@@ -425,6 +432,70 @@ export default function InvoiceHistory() {
             <option value="manual">สร้างเอง</option>
             <option value="quotation">จากใบเสนอราคา</option>
           </select>
+          <select
+            className="form-select"
+            value={monthFilter}
+            onChange={(e) => setMonthFilter(e.target.value)}
+            style={{ width: '190px' }}
+            aria-label="เลือกรอบเดือน"
+          >
+            <option value="all">ทุกรอบเดือน</option>
+            {monthlySummaries.map(summary => (
+              <option key={summary.monthKey} value={summary.monthKey}>
+                {formatBillingMonth(summary.monthKey)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Monthly closing: each month is summed separately, so no balance is
+            carried into the next calendar month. */}
+        <div className="card" style={{ marginBottom: '16px' }}>
+          <div className="card-header" style={{ alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <div>
+              <h3 className="card-title">สรุปตัดยอดรายเดือน</h3>
+              <div style={{ fontSize: '12px', color: 'var(--color-gray-500)', marginTop: '3px' }}>
+                ตัดรอบตามวันที่ออกใบเสร็จ และไม่รวมเอกสารที่ยกเลิก
+              </div>
+            </div>
+          </div>
+          <div className="table-wrapper">
+            <table className="monthly-summary-table">
+              <thead>
+                <tr>
+                  <th>รอบเดือน</th>
+                  <th className="text-center">จำนวนใบเสร็จ</th>
+                  <th className="text-right">ยอดตัดรอบ</th>
+                  <th className="text-right">รับชำระแล้ว</th>
+                  <th className="text-right">ค้างรับ</th>
+                  <th className="text-center">รายการ</th>
+                </tr>
+              </thead>
+              <tbody>
+                {monthlySummaries.length > 0 ? monthlySummaries.map(summary => (
+                  <tr key={summary.monthKey} style={monthFilter === summary.monthKey ? { background: 'var(--color-primary-50)' } : undefined}>
+                    <td style={{ fontWeight: 700 }}>{formatBillingMonth(summary.monthKey)}</td>
+                    <td className="text-center text-mono">{summary.invoiceCount}</td>
+                    <td className="text-right text-bold text-mono">{formatNumber(summary.documentTotal)}</td>
+                    <td className="text-right text-mono" style={{ color: 'var(--color-success-600)' }}>{formatNumber(summary.paidTotal)}</td>
+                    <td className="text-right text-mono" style={{ color: summary.outstandingTotal > 0 ? 'var(--color-warning-600)' : 'var(--color-gray-500)' }}>
+                      {formatNumber(summary.outstandingTotal)}
+                    </td>
+                    <td className="text-center">
+                      <button
+                        className={`btn btn-sm ${monthFilter === summary.monthKey ? 'btn-primary' : 'btn-outline'}`}
+                        onClick={() => setMonthFilter(monthFilter === summary.monthKey ? 'all' : summary.monthKey)}
+                      >
+                        {monthFilter === summary.monthKey ? 'แสดงทั้งหมด' : 'ดูรายการ'}
+                      </button>
+                    </td>
+                  </tr>
+                )) : (
+                  <tr><td colSpan="6" className="text-center text-muted" style={{ padding: '24px' }}>ยังไม่มีข้อมูลใบเสร็จสำหรับตัดรอบ</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         {/* Summary bar */}
