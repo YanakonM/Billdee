@@ -1,0 +1,11 @@
+{
+  "notes": "เพิ่มหน่วย ลัง ในหน้าเพิ่มและแก้ไขสินค้า โดยยังมีหน่วย คู่ ตามเดิม\n\nดาวน์โหลดตัวติดตั้งด้านล่าง หรือกดตรวจหาอัปเดตในแอปเดิม",
+  "version": "0.1.19",
+  "pub_date": "2026-09-20T06:21:48Z",
+  "platforms": {
+    "windows-x86_64": {
+      "url": "https://github.com/YanakonM/Billdee/releases/download/v0.1.19/Billdee_0.1.19_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSMEx3RWIvVDBEU3Z0NTA4Mm5hZ3FYUVNJQWJ0WnZKenBna2NpdWJ3UjVkMGlTTUFmL3BEeDN5RXZwWlpJNWtiOXRZK1BhTzJ2MUZlcWQ0UEtoT3huaTVQbDdzNTN0eEFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg5ODg1MjYwCWZpbGU6QmlsbGRlZV8wLjEuMTlfeDY0LXNldHVwLmV4ZQpzQnNWUkUreUVtNjI2TEkyenhEY0pmMC8zcG5aZHFZTkxGcGQ1NHY2N2JGOCsrNDF4TGdlTWFkZnAzN3lFU0NoVGozZGYvQ2lBRXhwT2lJS3lId1lCUT09Cg=="
+    }
+  }
+}

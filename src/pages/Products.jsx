@@ -537,6 +537,7 @@ export default function Products() {
               onChange={(e) => setForm({ ...form, unit: e.target.value })}>
               <option value="ชิ้น">ชิ้น</option>
               <option value="คู่">คู่</option>
+              <option value="ลัง">ลัง</option>
               <option value="โหล">โหล</option>
               <option value="กล่อง">กล่อง</option>
               <option value="ถุง">ถุง</option>
