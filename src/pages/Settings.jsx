@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import Header from '../components/Layout/Header';
 import {
   db, initializeSettings, exportBackup,
@@ -8,8 +9,9 @@ import {
 import { useApp } from '../context/AppContext';
 import {
   Save, Building2, CreditCard, FileText, Upload, Download,
-  RefreshCw, AlertTriangle, Image, Database
+  RefreshCw, AlertTriangle, Image, Database, KeyRound
 } from 'lucide-react';
+import LicenseSettings from '../components/License/LicenseSettings';
 import { storageMode, setStorageMode, getPbUrl, applyPbUrl, pingPb } from '../db/pocketbase';
 import { getSupabaseUrl, getSupabaseKey, setSupabaseConfig, pingSupabase } from '../db/supabaseStore';
 import { isTauri } from '../db/sqlStore';
@@ -39,7 +41,8 @@ export default function Settings() {
     trackStock: true, lowStockThreshold: 10, showStockWarning: true
   });
 
-  const [activeTab, setActiveTab] = useState('company');
+  const [searchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState(() => searchParams.get('tab') || 'company');
   const [lastBackupAt, setLastBackupAt] = useState(null);
   const [autoBackup, setAutoBackup] = useState({ configured: false });
   const [storeMode, setStoreMode] = useState(storageMode());
@@ -308,6 +311,7 @@ export default function Settings() {
     { id: 'invoice', label: 'ใบเสร็จ', icon: FileText },
     { id: 'backup', label: 'สำรอง/กู้คืน', icon: RefreshCw },
     { id: 'storage', label: 'ที่เก็บข้อมูล', icon: Database },
+    { id: 'license', label: 'ใบอนุญาตใช้งาน', icon: KeyRound },
   ];
 
   return (
@@ -351,6 +355,8 @@ export default function Settings() {
           {/* Content */}
           <div className="card">
             <div className="card-body">
+              {activeTab === 'license' && <LicenseSettings />}
+
               {activeTab === 'company' && (
                 <>
                   <h3 style={{ marginBottom: '20px', fontWeight: 700 }}>ข้อมูลบริษัท</h3>

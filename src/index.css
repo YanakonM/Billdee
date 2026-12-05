@@ -1381,3 +1381,38 @@ input, select, textarea { font-family: inherit; }
     max-height: 95vh;
   }
 }
+
+/* Print preview (modal): one card per printed sheet, long text wraps. */
+.print-preview-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.print-preview-stack .invoice-paper,
+.invoice-paper td,
+.invoice-paper th {
+  overflow-wrap: anywhere;
+}
+
+/* 58/80mm receipt preview: the slip itself, centred, on a paper-like card. */
+.thermal-preview {
+  align-self: center;
+  background: white;
+  border: 1px solid var(--color-gray-200);
+  box-shadow: var(--shadow-lg);
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* Form locked while its data loads (prevents typing into a form that is
+   about to be reset). */
+.form-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.form-fieldset:disabled {
+  cursor: progress;
+}

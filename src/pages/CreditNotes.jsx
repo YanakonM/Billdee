@@ -1,18 +1,26 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Header from '../components/Layout/Header';
 import Modal from '../components/Common/Modal';
 import ThaiDateInput from '../components/Common/ThaiDateInput';
+import PaperSizeSelect from '../components/Common/PaperSizeSelect';
+import CreditNotePrintLayout from '../components/Print/CreditNotePrintLayout';
 import { db, getNextCreditNoteNumber, reserveDocumentNumber } from '../db/database';
 import { useApp } from '../context/AppContext';
-import { formatNumber, formatDateShort, formatDateThai, getToday, bahtText, escapeHtml } from '../utils/helpers';
-import { printHtml } from '../utils/print';
+import { useDocumentExport } from '../hooks/useDocumentExport';
+import { formatNumber, formatDateShort, formatDateThai, getToday } from '../utils/helpers';
+import { calculateNoteAmounts, sumNoteAdjustments, toNumber } from '../utils/invoiceCalc';
+import { FULL_PAGE_PAPER_OPTIONS, fullPagePaper, isThermalPaper, printHtml } from '../utils/print';
+import { buildCreditNotePrintHtml, creditNoteToPrintData, pdfFileName } from '../utils/invoicePrintDocument';
 import {
-  FilePlus, Search, Printer, Trash2, FileText, Eye,
-  ArrowDownLeft, ArrowUpRight
+  Search, Printer, Trash2, FileText, Eye, FileDown, Share2,
+  ArrowDownLeft, ArrowUpRight,
 } from 'lucide-react';
+
+const noteTitle = type => (type === 'debit' ? 'ใบเพิ่มหนี้' : 'ใบลดหนี้');
 
 export default function CreditNotes() {
   const { showToast, appConfirm } = useApp();
+  const { busy: exportBusy, exportPdf, shareDocument } = useDocumentExport();
   const [notes, setNotes] = useState([]);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
@@ -23,55 +31,83 @@ export default function CreditNotes() {
   const [noteNumber, setNoteNumber] = useState('');
   const [numberEdited, setNumberEdited] = useState(false);
   const [noteDate, setNoteDate] = useState(getToday());
-  const [refInvoice, setRefInvoice] = useState('');
   const [invoices, setInvoices] = useState([]);
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [reason, setReason] = useState('');
   const [adjustAmount, setAdjustAmount] = useState('');
-  const [items, setItems] = useState([]);
+  const [preparedBy, setPreparedBy] = useState('');
   const [company, setCompany] = useState({});
   const [saving, setSaving] = useState(false);
+  const lastPreparedRef = useRef('');
+
+  // Printing
+  const [paperSize, setPaperSize] = useState('A4');
+  const [preview, setPreview] = useState(null);
 
   useEffect(() => { loadData(); }, []);
 
   async function loadData() {
-    const all = await db.creditNotes.toArray();
-    setNotes(all.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))));
-    setInvoices(await db.invoices.toArray());
-    const comp = await db.settings.get('company');
-    if (comp) setCompany(comp.value);
+    try {
+      const [all, invs, comp, lastPrepared, printSetting] = await Promise.all([
+        db.creditNotes.toArray(),
+        db.invoices.toArray(),
+        db.settings.get('company'),
+        db.settings.get('lastPreparedBy'),
+        db.settings.get('printSettings'),
+      ]);
+      setNotes(all.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))));
+      setInvoices(invs);
+      setCompany(comp?.value || {});
+      lastPreparedRef.current = lastPrepared?.value || '';
+      const ps = printSetting?.value || {};
+      const preferred = ps.notePaperSize || (!isThermalPaper(ps.paperSize) ? ps.paperSize : 'A4');
+      setPaperSize(fullPagePaper(preferred));
+    } catch (err) {
+      showToast('โหลดข้อมูลไม่สำเร็จ: ' + (err?.message || err), 'error');
+    }
   }
 
   const filtered = notes.filter(n => {
+    const s = search.toLowerCase();
     const matchSearch = !search ||
-      n.noteNumber?.toLowerCase().includes(search.toLowerCase()) ||
-      n.customerName?.toLowerCase().includes(search.toLowerCase()) ||
-      n.refInvoiceNumber?.toLowerCase().includes(search.toLowerCase());
+      n.noteNumber?.toLowerCase().includes(s) ||
+      n.customerName?.toLowerCase().includes(s) ||
+      n.refInvoiceNumber?.toLowerCase().includes(s);
     const matchType = typeFilter === 'all' || n.type === typeFilter;
     return matchSearch && matchType;
   });
 
   async function openNew(type) {
     setNoteType(type);
-    const num = await getNextCreditNoteNumber(type);
+    let num = '';
+    try { num = await getNextCreditNoteNumber(type); } catch { num = ''; }
     setNoteNumber(num);
     setNumberEdited(false);
     setNoteDate(getToday());
-    setRefInvoice('');
     setSelectedInvoice(null);
     setReason('');
     setAdjustAmount('');
-    setItems([]);
+    setPreparedBy(lastPreparedRef.current);
     setShowModal(true);
   }
 
   function selectInvoice(invId) {
     const inv = invoices.find(i => String(i.id) === String(invId));
     setSelectedInvoice(inv || null);
-    if (inv) {
-      setItems(inv.items?.map(i => ({ ...i, adjusted: false })) || []);
-    }
   }
+
+  // Earlier credit/debit notes on the same bill change what it is worth now:
+  // a second credit note must not take the bill below zero.
+  const priorAdjustment = selectedInvoice ? sumNoteAdjustments(notes, selectedInvoice.id) : 0;
+  const refVatRate = selectedInvoice?.type === 'tax_invoice' ? toNumber(selectedInvoice.vatRate) : 0;
+  const adjustNum = toNumber(adjustAmount);
+  const amounts = selectedInvoice ? calculateNoteAmounts({
+    type: noteType,
+    invoiceTotal: selectedInvoice.grandTotal || 0,
+    priorAdjustment,
+    adjust: adjustNum,
+    vatRate: refVatRate,
+  }) : null;
 
   async function handleSave() {
     if (saving) return;
@@ -79,18 +115,21 @@ export default function CreditNotes() {
       showToast('กรุณาเลือกใบเสร็จอ้างอิง', 'error');
       return;
     }
-    if (!adjustAmount || isNaN(adjustAmount) || parseFloat(adjustAmount) <= 0) {
+    if (!adjustAmount || !(adjustNum > 0)) {
       showToast('กรุณากรอกจำนวนเงินที่ปรับ (มากกว่า 0)', 'error');
       return;
     }
-    const adjust = parseFloat(adjustAmount);
-    // A credit note cannot reduce the bill below zero.
-    if (noteType === 'credit' && adjust > (selectedInvoice.grandTotal || 0)) {
-      showToast(`ลดหนี้ได้ไม่เกินยอดเดิม (${formatNumber(selectedInvoice.grandTotal)} บาท)`, 'error');
+    // A credit note cannot reduce the bill below zero (earlier notes count).
+    if (noteType === 'credit' && amounts.newAmount < 0) {
+      showToast(`ลดหนี้ได้ไม่เกินยอดคงเหลือของบิล (${formatNumber(amounts.amountBefore)} บาท)`, 'error');
       return;
     }
     if (!reason.trim()) {
       showToast('กรุณาระบุเหตุผล', 'error');
+      return;
+    }
+    if (!noteNumber.trim()) {
+      showToast('กรุณากรอกเลขที่เอกสาร', 'error');
       return;
     }
     setSaving(true);
@@ -110,11 +149,24 @@ export default function CreditNotes() {
         return;
       }
 
-      // When the referenced bill is a VAT tax invoice, the adjustment carries
-      // VAT too — Thai credit/debit notes must show มูลค่า + VAT ของผลต่าง.
-      const refVatRate = selectedInvoice.type === 'tax_invoice' ? (selectedInvoice.vatRate || 0) : 0;
-      const adjustVatAmount = refVatRate > 0 ? adjust * refVatRate / (100 + refVatRate) : 0;
-      const adjustExVat = adjust - adjustVatAmount;
+      // Re-read the notes on this bill at save time (another window may have
+      // added one) and compute the amounts from that.
+      const prior = sumNoteAdjustments(existing, selectedInvoice.id);
+      const calc = calculateNoteAmounts({
+        type: noteType,
+        invoiceTotal: selectedInvoice.grandTotal || 0,
+        priorAdjustment: prior,
+        adjust: adjustNum,
+        vatRate: refVatRate,
+      });
+      if (noteType === 'credit' && calc.newAmount < 0) {
+        showToast(`ลดหนี้ได้ไม่เกินยอดคงเหลือของบิล (${formatNumber(calc.amountBefore)} บาท)`, 'error');
+        setSaving(false);
+        return;
+      }
+
+      await db.settings.put({ key: 'lastPreparedBy', value: preparedBy });
+      lastPreparedRef.current = preparedBy;
 
       await db.creditNotes.add({
         noteNumber: finalNumber,
@@ -122,22 +174,21 @@ export default function CreditNotes() {
         type: noteType,
         invoiceId: selectedInvoice.id,
         refInvoiceNumber: selectedInvoice.invoiceNumber,
-        customerId: selectedInvoice.customerId,
-        customerName: selectedInvoice.customerName,
-        customerAddress: selectedInvoice.customerAddress,
-        reason,
-        originalAmount: selectedInvoice.grandTotal,
-        adjustAmount: adjust,
-        adjustVatRate: refVatRate,
-        adjustVatAmount,
-        adjustExVat,
-        newAmount: noteType === 'credit'
-          ? selectedInvoice.grandTotal - adjust
-          : selectedInvoice.grandTotal + adjust,
+        refInvoiceDate: selectedInvoice.date || '',
+        customerId: selectedInvoice.customerId ?? null,
+        customerName: selectedInvoice.customerName || '',
+        customerShopName: selectedInvoice.customerShopName || '',
+        customerAddress: selectedInvoice.customerAddress || '',
+        customerTaxId: selectedInvoice.customerTaxId || '',
+        customerBranchCode: selectedInvoice.customerBranchCode || '',
+        customerPhone: selectedInvoice.customerPhone || '',
+        reason: reason.trim(),
+        ...calc,
+        preparedBy,
         company: { ...company },
         createdAt: new Date().toISOString(),
       });
-      showToast(`บันทึก${noteType === 'credit' ? 'ใบลดหนี้' : 'ใบเพิ่มหนี้'}สำเร็จ`);
+      showToast(`บันทึก${noteTitle(noteType)}สำเร็จ`);
       setShowModal(false);
       loadData();
     } catch (err) {
@@ -155,51 +206,56 @@ export default function CreditNotes() {
     }
   }
 
-  function handlePrint(note) {
-    const title = note.type === 'credit' ? 'ใบลดหนี้' : 'ใบเพิ่มหนี้';
-    const titleEn = note.type === 'credit' ? 'Credit Note' : 'Debit Note';
-    const company = note.company || {};
+  // ---- Printing / PDF ----------------------------------------------------
 
-    printHtml(`<html><head><title>${title} ${escapeHtml(note.noteNumber)}</title>
-      <link href="/fonts/fonts.css" rel="stylesheet">
-      <style>*{margin:0;padding:0;box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:'Sarabun',sans-serif;padding:15mm;color:#1e293b;font-size:13px;line-height:1.6}@media print{@page{size:A4;margin:10mm}body{padding:0}}</style>
-    </head><body>
-      <div style="display:flex;justify-content:space-between;margin-bottom:20px;padding-bottom:16px;border-bottom:2px solid #1e293b">
-        <div><div style="font-size:22px;font-weight:800">${title}</div><div style="font-size:14px;color:#64748b">${titleEn}</div></div>
-        <div style="display:flex;align-items:flex-start;gap:12px;justify-content:flex-end">
-          ${company.logo ? `<img src="${company.logo}" alt="logo" style="height:52px;max-width:120px;object-fit:contain">` : ''}
-          <div style="text-align:right"><div style="font-size:18px;font-weight:700">${escapeHtml(company.name || '')}</div></div>
-        </div>
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:16px">
-        <div>
-          <div style="font-weight:600">${escapeHtml(note.customerName || '-')}</div>
-          <div style="font-size:12px">${escapeHtml(note.customerAddress || '')}</div>
-        </div>
-        <div style="text-align:right">
-          <div>เลขที่: <strong>${escapeHtml(note.noteNumber)}</strong></div>
-          <div>วันที่: <strong>${formatDateThai(note.date)}</strong></div>
-          <div>อ้างอิงใบเสร็จ: <strong>${escapeHtml(note.refInvoiceNumber)}</strong></div>
-        </div>
-      </div>
-      <div style="margin:20px 0;padding:16px;background:#f8fafc;border-radius:8px">
-        <div style="font-weight:700;margin-bottom:8px">เหตุผล:</div>
-        <div>${escapeHtml(note.reason || '-')}</div>
-      </div>
-      <table style="width:100%;border-collapse:collapse;margin:16px 0">
-        <tr><td style="padding:10px;border:1px solid #e2e8f0;font-weight:600">ยอดเดิม (ใบเสร็จ ${escapeHtml(note.refInvoiceNumber)})</td><td style="padding:10px;border:1px solid #e2e8f0;text-align:right;font-weight:600">${formatNumber(note.originalAmount)} บาท</td></tr>
-        ${note.adjustVatRate > 0 ? `
-        <tr><td style="padding:10px;border:1px solid #e2e8f0">มูลค่าที่${note.type === 'credit' ? 'ลด' : 'เพิ่ม'} (ก่อน VAT)</td><td style="padding:10px;border:1px solid #e2e8f0;text-align:right">${formatNumber(note.adjustExVat)} บาท</td></tr>
-        <tr><td style="padding:10px;border:1px solid #e2e8f0">ภาษีมูลค่าเพิ่ม ${note.adjustVatRate}% ของผลต่าง</td><td style="padding:10px;border:1px solid #e2e8f0;text-align:right">${formatNumber(note.adjustVatAmount)} บาท</td></tr>` : ''}
-        <tr><td style="padding:10px;border:1px solid #e2e8f0;font-weight:600;color:${note.type === 'credit' ? '#dc2626' : '#059669'}">${note.type === 'credit' ? 'ลดหนี้รวม' : 'เพิ่มหนี้รวม'}</td><td style="padding:10px;border:1px solid #e2e8f0;text-align:right;font-weight:700;color:${note.type === 'credit' ? '#dc2626' : '#059669'}">${note.type === 'credit' ? '-' : '+'}${formatNumber(note.adjustAmount)} บาท</td></tr>
-        <tr style="background:#1e293b;color:white"><td style="padding:10px;border:1px solid #334155;font-weight:700">ยอดสุทธิ</td><td style="padding:10px;border:1px solid #334155;text-align:right;font-weight:800;font-size:16px">${formatNumber(note.newAmount)} บาท</td></tr>
-      </table>
-      <div style="font-size:12px;color:#64748b;margin-top:8px">(${bahtText(note.newAmount)})</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:48px;margin-top:40px">
-        <div style="text-align:center"><div style="border-bottom:1px dotted #94a3b8;padding-bottom:40px;margin-bottom:8px"></div><div style="font-size:12px;color:#64748b">ผู้ออกเอกสาร</div></div>
-        <div style="text-align:center"><div style="border-bottom:1px dotted #94a3b8;padding-bottom:40px;margin-bottom:8px"></div><div style="font-size:12px;color:#64748b">ผู้อนุมัติ</div></div>
-      </div>
-    </body></html>`);
+  async function changePaperSize(size) {
+    const next = fullPagePaper(size);
+    setPaperSize(next);
+    const cur = (await db.settings.get('printSettings'))?.value || {};
+    await db.settings.put({ key: 'printSettings', value: { ...cur, notePaperSize: next } });
+  }
+
+  // Older notes didn't store the customer's tax details or the bill date —
+  // they come from the referenced invoice.
+  function printData(note) {
+    const invoice = invoices.find(i => String(i.id) === String(note.invoiceId));
+    return creditNoteToPrintData(note, { invoice });
+  }
+
+  function documentOptions(note) {
+    const name = `${noteTitle(note.type)} ${note.noteNumber || ''}`.trim();
+    return {
+      html: buildCreditNotePrintHtml({ data: printData(note), paperSize, title: name }),
+      filename: pdfFileName(noteTitle(note.type), note.noteNumber),
+      title: name,
+    };
+  }
+
+  function handlePrint(note) {
+    printHtml(documentOptions(note).html);
+  }
+
+  function handlePdf(note) {
+    exportPdf(documentOptions(note));
+  }
+
+  function handleShare(note) {
+    const opts = documentOptions(note);
+    const sign = note.type === 'credit' ? '-' : '+';
+    const text = `${opts.title}\nอ้างอิง: ${note.refInvoiceNumber || '-'}\nลูกค้า: ${note.customerName || '-'}\nจำนวนเงิน: ${sign}${formatNumber(note.adjustAmount)} บาท\nวันที่: ${formatDateThai(note.date)}`;
+    shareDocument({
+      ...opts,
+      text: `${opts.title} ${sign}${formatNumber(note.adjustAmount)} บาท`,
+      fallback: () => {
+        if (navigator.share) {
+          navigator.share({ title: opts.title, text }).catch(() => {});
+        } else {
+          navigator.clipboard?.writeText(text)
+            .then(() => showToast('คัดลอกข้อความแล้ว — วางส่งใน LINE ได้เลย'))
+            .catch(() => showToast('คัดลอกไม่สำเร็จ', 'error'));
+        }
+      },
+    });
   }
 
   return (
@@ -258,8 +314,9 @@ export default function CreditNotes() {
                     </td>
                     <td className="text-center">
                       <div style={{ display: 'flex', justifyContent: 'center', gap: '4px' }}>
-                        <button className="btn btn-ghost btn-sm" onClick={() => handlePrint(n)}><Printer size={16} /></button>
-                        <button className="btn btn-ghost btn-sm" onClick={() => handleDelete(n)}><Trash2 size={16} /></button>
+                        <button className="btn btn-ghost btn-sm" onClick={() => setPreview(n)} title="ดู / PDF"><Eye size={16} /></button>
+                        <button className="btn btn-ghost btn-sm" onClick={() => handlePrint(n)} title="พิมพ์"><Printer size={16} /></button>
+                        <button className="btn btn-ghost btn-sm" onClick={() => handleDelete(n)} title="ลบ"><Trash2 size={16} /></button>
                       </div>
                     </td>
                   </tr>
@@ -298,7 +355,7 @@ export default function CreditNotes() {
 
         <div className="form-group">
           <label className="form-label">อ้างอิงใบเสร็จ <span className="required">*</span></label>
-          <select className="form-select" value={selectedInvoice?.id || ''} onChange={e => selectInvoice(e.target.value)}>
+          <select className="form-select" value={selectedInvoice?.id ?? ''} onChange={e => selectInvoice(e.target.value)} aria-label="อ้างอิงใบเสร็จ">
             <option value="">เลือกใบเสร็จ</option>
             {invoices.filter(inv => inv.status !== 'cancelled').map(inv => (
               <option key={inv.id} value={inv.id}>
@@ -310,8 +367,14 @@ export default function CreditNotes() {
         </div>
 
         {selectedInvoice && (
-          <div style={{ padding: '12px', background: 'var(--color-primary-50)', borderRadius: 'var(--radius-md)', marginBottom: '16px', fontSize: '13px' }}>
-            <strong>{selectedInvoice.customerName}</strong> · ยอดเดิม: <strong className="text-mono">{formatNumber(selectedInvoice.grandTotal)} บาท</strong>
+          <div data-testid="note-invoice-summary" style={{ padding: '12px', background: 'var(--color-primary-50)', borderRadius: 'var(--radius-md)', marginBottom: '16px', fontSize: '13px' }}>
+            <strong>{selectedInvoice.customerName || 'ไม่ระบุลูกค้า'}</strong> · ยอดเดิม: <strong className="text-mono">{formatNumber(selectedInvoice.grandTotal)} บาท</strong>
+            {priorAdjustment !== 0 && (
+              <div style={{ marginTop: '4px' }}>
+                ปรับปรุงจากใบลด/เพิ่มหนี้ก่อนหน้า: <strong className="text-mono">{priorAdjustment > 0 ? '+' : '-'}{formatNumber(Math.abs(priorAdjustment))}</strong>
+                {' '}· ยอดคงเหลือปัจจุบัน: <strong className="text-mono">{formatNumber(amounts.amountBefore)} บาท</strong>
+              </div>
+            )}
           </div>
         )}
 
@@ -320,18 +383,54 @@ export default function CreditNotes() {
           <textarea className="form-textarea" value={reason} onChange={e => setReason(e.target.value)} placeholder={noteType === 'credit' ? 'เช่น สินค้าชำรุด, คืนสินค้า, คิดราคาผิด...' : 'เช่น เพิ่มค่าขนส่ง, เพิ่มค่าบริการ...'} />
         </div>
 
-        <div className="form-group">
-          <label className="form-label">จำนวนเงินที่{noteType === 'credit' ? 'ลด' : 'เพิ่ม'} (บาท) <span className="required">*</span></label>
-          <input type="number" className="form-input" value={adjustAmount} onChange={e => setAdjustAmount(e.target.value)} placeholder="0.00" min="0" step="0.01" style={{ maxWidth: '250px' }} />
-          {selectedInvoice && adjustAmount && !isNaN(adjustAmount) && (
-            <p className="form-help">
-              ยอดสุทธิ: <strong>{formatNumber(noteType === 'credit' ? selectedInvoice.grandTotal - parseFloat(adjustAmount) : selectedInvoice.grandTotal + parseFloat(adjustAmount))} บาท</strong>
-              {selectedInvoice.type === 'tax_invoice' && (selectedInvoice.vatRate || 0) > 0 && (
-                <> · แยกเป็นมูลค่า {formatNumber(parseFloat(adjustAmount) * 100 / (100 + selectedInvoice.vatRate))} + VAT {formatNumber(parseFloat(adjustAmount) * selectedInvoice.vatRate / (100 + selectedInvoice.vatRate))}</>
-              )}
-            </p>
-          )}
+        <div className="form-row">
+          <div className="form-group">
+            <label className="form-label">จำนวนเงินที่{noteType === 'credit' ? 'ลด' : 'เพิ่ม'} (บาท) <span className="required">*</span></label>
+            <input type="number" className="form-input" value={adjustAmount} onChange={e => setAdjustAmount(e.target.value)} placeholder="0.00" min="0" step="0.01" style={{ maxWidth: '250px' }} />
+            {amounts && adjustNum > 0 && (
+              <p className="form-help" style={{ color: amounts.newAmount < 0 ? 'var(--color-danger-600)' : undefined }}>
+                ยอดสุทธิหลังปรับ: <strong>{formatNumber(amounts.newAmount)} บาท</strong>
+                {amounts.adjustVatRate > 0 && (
+                  <> · แยกเป็นมูลค่า {formatNumber(amounts.adjustExVat)} + VAT {formatNumber(amounts.adjustVatAmount)}</>
+                )}
+                {amounts.newAmount < 0 && <> · เกินยอดคงเหลือของบิล</>}
+              </p>
+            )}
+          </div>
+          <div className="form-group">
+            <label className="form-label">ผู้จัดทำ</label>
+            <input type="text" className="form-input" value={preparedBy} onChange={e => setPreparedBy(e.target.value)} placeholder="ชื่อผู้จัดทำเอกสาร" />
+          </div>
         </div>
+      </Modal>
+
+      {/* Preview / print / PDF */}
+      <Modal
+        isOpen={!!preview}
+        onClose={() => setPreview(null)}
+        title={preview ? `${noteTitle(preview.type)} ${preview.noteNumber || ''}` : ''}
+        size="xl"
+        footer={preview && (
+          <>
+            <button className="btn btn-outline" onClick={() => setPreview(null)}>ปิด</button>
+            <PaperSizeSelect value={paperSize} onChange={changePaperSize} options={FULL_PAGE_PAPER_OPTIONS} size="md" />
+            <button className="btn btn-outline" onClick={() => handleShare(preview)} disabled={!!exportBusy} title="แชร์เป็นไฟล์ PDF">
+              <Share2 size={18} /> {exportBusy === 'share' ? 'กำลังเตรียม...' : 'แชร์'}
+            </button>
+            <button className="btn btn-outline" onClick={() => handlePdf(preview)} disabled={!!exportBusy} title="บันทึกเป็นไฟล์ PDF">
+              <FileDown size={18} /> {exportBusy === 'pdf' ? 'กำลังสร้าง PDF...' : 'บันทึก PDF'}
+            </button>
+            <button className="btn btn-accent" onClick={() => handlePrint(preview)}>
+              <Printer size={18} /> พิมพ์ ({paperSize})
+            </button>
+          </>
+        )}
+      >
+        {preview && (
+          <div className="print-preview-stack">
+            <CreditNotePrintLayout data={printData(preview)} paperSize={paperSize} />
+          </div>
+        )}
       </Modal>
     </>
   );

@@ -35,3 +35,8 @@ dist-ssr
 test-results/
 playwright-report/
 playwright/.cache/
+
+# License signing key (scripts/license.mjs) — NEVER commit the private key
+*.pem
+.billdee-license/
+issued-licenses.csv

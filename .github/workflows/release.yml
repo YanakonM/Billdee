@@ -13,12 +13,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -32,7 +32,7 @@ jobs:
         run: npm ci
 
       - name: Build, sign & publish release
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -44,6 +44,15 @@ jobs:
             ติดตั้งจากไฟล์ด้านล่าง หรือกด "ตรวจหาอัปเดต" ในแอป Billdee เดิมเพื่ออัปเดตอัตโนมัติ
 
             ใหม่ในเวอร์ชันนี้:
-            - เพิ่มหน่วย "ลัง" ในหน้าเพิ่มและแก้ไขสินค้า โดยยังมีหน่วย "คู่" ให้เลือกตามเดิม
+            - ต้องเปิดใช้งานด้วย key ก่อนใช้ หลังอัปเดตโปรแกรมจะแสดงรหัสเครื่อง ให้ส่งรหัสนี้ให้ผู้ขายเพื่อขอ key (ข้อมูลเดิมอยู่ครบ)
+            - พิมพ์ใบเสร็จ ใบเสนอราคา ใบลดหนี้ ไม่ล้นหน้ากระดาษ รายการเยอะจะขึ้นหน้าใหม่พร้อมหัวกระดาษ
+            - บันทึกเป็น PDF และแชร์ PDF ได้จากหน้าออกบิล ประวัติบิล ใบเสนอราคา และใบลดหนี้
+            - ใบเสนอราคาและใบลดหนี้เลือกขนาดกระดาษได้ และมีหัวเอกสารครบ
+            - ใบเสร็จเครื่องพิมพ์ความร้อน 58/80 มม. หน้าตาเดียวกันทุกหน้า
+            - อัปเดตส่วนประกอบของโปรแกรมเป็นรุ่นล่าสุด
           releaseDraft: false
           prerelease: false
+          # Installed copies came from the NSIS setup.exe (the live latest.json
+          # points to it), so keep updates on NSIS. tauri-action's default
+          # would point latest.json at the .msi and mix installer types.
+          updaterJsonPreferNsis: true

@@ -1,7 +1,27 @@
 // Shared actions for the Billdee E2E suite. Kept small on purpose — each
 // helper wraps one user-visible action and waits on visible outcomes
 // (headers, toasts), never on fixed timeouts.
+import fs from 'node:fs';
+import path from 'node:path';
+import { createPrivateKey, sign } from 'node:crypto';
 import { expect } from '@playwright/test';
+import { buildPayload, signingInput, assembleToken } from '../src/license/licenseCore.js';
+import { TEST_PRIVATE_KEY_PEM } from './fixtures/licenseTestKey.js';
+
+/** A license key signed with the test key (accepted by the e2e build only). */
+export function signTestLicense({ name = 'ร้านทดสอบ e2e', devices = [], issued = '2026-01-01', expires = null, id = 'E2E-1' } = {}) {
+  const res = buildPayload({ id, name, devices, issued, expires });
+  if (!res.ok) throw new Error(res.error);
+  const text = signingInput(res.payload);
+  return assembleToken(text, sign(null, Buffer.from(text), createPrivateKey(TEST_PRIVATE_KEY_PEM)));
+}
+
+/** YYYY-MM-DD for today + n days (local time, like the app). */
+export function isoDaysFromNow(n) {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 /** Open the app and wait until the dashboard has rendered. */
 export async function openApp(page) {
@@ -54,4 +74,82 @@ export async function pickProduct(page, query) {
   const option = page.locator('.autocomplete-item', { hasText: query }).first();
   await expect(option).toBeVisible();
   await option.click();
+}
+
+/** Headless Chrome can't show the native "save as" dialog — make the app use
+ *  its download fallback so PDFs arrive as Playwright downloads. Call before
+ *  openApp(). */
+export async function useDownloadFallback(page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true, writable: true });
+  });
+}
+
+/** Click a "PDF" button and read the downloaded file: page count, page
+ *  sizes in points, number of page images. Set PDF_OUT=<dir> to keep copies. */
+export async function downloadPdf(page, button, label = '') {
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  const file = await download.path();
+  const buf = fs.readFileSync(file);
+  const text = buf.toString('latin1');
+  const boxes = [...text.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)].map(m => [parseFloat(m[1]), parseFloat(m[2])]);
+  if (process.env.PDF_OUT) {
+    fs.mkdirSync(process.env.PDF_OUT, { recursive: true });
+    fs.copyFileSync(file, path.join(process.env.PDF_OUT, `${label}${label ? '-' : ''}${download.suggestedFilename()}`));
+  }
+  return {
+    name: download.suggestedFilename(),
+    header: text.slice(0, 8),
+    eof: text.trimEnd().endsWith('%%EOF'),
+    pages: boxes.length,
+    boxes,
+    images: (text.match(/\/Subtype \/Image/g) || []).length,
+    bytes: buf.length,
+  };
+}
+
+/** Points → millimetres (rounded to 0.1). */
+export const ptToMm = pt => Math.round((pt * 25.4 / 72) * 10) / 10;
+
+/** Wait for the newest print iframe to be laid out (sheets split by
+ *  autoPaginatePrintPages, or a receipt slip) and return that frame. */
+export async function waitForPrintFrame(page) {
+  let frame;
+  await expect.poll(async () => {
+    const frames = page.frames().filter(f => f !== page.mainFrame()).reverse();
+    for (const f of frames) {
+      const n = await f.evaluate(() => (document.querySelector('[data-autopaginate]')
+        ? -1
+        : document.querySelectorAll('.print-page, [data-receipt-root]').length)).catch(() => -1);
+      if (n > 0) { frame = f; return n; }
+    }
+    return -1;
+  }, { timeout: 10000 }).toBeGreaterThan(0);
+  return frame;
+}
+
+/** For every printed sheet: how far content sticks out past the printable
+ *  area (px, ≤ 1 is fine), and which sections it holds. */
+export async function measureSheets(frame) {
+  return frame.evaluate(() => [...document.querySelectorAll('.print-page')].map(p => {
+    const cs = getComputedStyle(p);
+    const pr = p.getBoundingClientRect();
+    const bottom = pr.bottom - parseFloat(cs.paddingBottom);
+    const right = pr.right - parseFloat(cs.paddingRight);
+    let maxBottom = 0; let maxRight = 0;
+    p.querySelectorAll('.print-page-inner *').forEach(el => {
+      const r = el.getBoundingClientRect();
+      if (!r.width && !r.height) return;
+      maxBottom = Math.max(maxBottom, r.bottom);
+      maxRight = Math.max(maxRight, r.right);
+    });
+    return {
+      overflowY: Math.round(maxBottom - bottom),
+      overflowX: Math.round(maxRight - right),
+      hasHeader: !!p.querySelector('[data-print-section="header"]'),
+      hasTotals: !!p.querySelector('[data-print-footer]'),
+      label: p.querySelector('[data-page-label]')?.textContent || '',
+      text: p.innerText,
+    };
+  }));
 }

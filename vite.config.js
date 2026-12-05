@@ -1,7 +1,41 @@
 import { defineConfig } from 'vite';
+import { LICENSE_PUBLIC_KEYS } from './src/license/publicKey.js';
+import { TEST_PUBLIC_KEY } from './src/license/testKey.js';
+
+// License system safety net for production builds:
+//  - no public key yet → the app could never be unlocked. `tauri build`
+//    (the desktop installer) stops; a plain web build only warns, so CI keeps
+//    working until you run `npm run license -- keygen`.
+//  - the public test key must never end up in a production bundle, or anyone
+//    could unlock the app with the test private key in e2e/fixtures.
+function licenseBuildGuard() {
+  let mode = 'production';
+  return {
+    name: 'billdee-license-guard',
+    apply: 'build',
+    configResolved(config) { mode = config.mode; },
+    buildStart() {
+      if (mode !== 'production' || LICENSE_PUBLIC_KEYS.length > 0) return;
+      const msg = 'ยังไม่ได้ตั้ง public key ของระบบ license: รัน "npm run license -- keygen" ก่อน (ดู README-LICENSE.md). ' +
+        'แอปที่ build ออกไปจะเปิดใช้งานไม่ได้';
+      if (process.env.TAURI_ENV_PLATFORM) this.error(msg);
+      this.warn(msg);
+    },
+    generateBundle(_options, bundle) {
+      if (mode !== 'production') return;
+      for (const file of Object.values(bundle)) {
+        const text = file.type === 'chunk' ? file.code : String(file.source ?? '');
+        if (text.includes(TEST_PUBLIC_KEY)) {
+          this.error(`License test key found in ${file.fileName}. Production builds must only trust LICENSE_PUBLIC_KEYS.`);
+        }
+      }
+    },
+  };
+}
 
 export default defineConfig({
   base: './',
+  plugins: [licenseBuildGuard()],
   build: {
     rolldownOptions: {
       output: {

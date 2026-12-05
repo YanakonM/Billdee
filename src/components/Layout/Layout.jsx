@@ -101,7 +101,7 @@ export default function Layout() {
           position: 'fixed', inset: 0, background: 'rgba(30,27,58,0.45)',
           display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000,
         }} onClick={() => resolveConfirm(false)}>
-          <div style={{
+          <div role="alertdialog" aria-modal="true" style={{
             background: '#fff', borderRadius: 'var(--radius-lg)', padding: '24px 28px',
             maxWidth: '420px', width: '90%', boxShadow: 'var(--shadow-xl)',
           }} onClick={e => e.stopPropagation()}>

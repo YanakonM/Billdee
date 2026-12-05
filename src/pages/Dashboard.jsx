@@ -6,11 +6,16 @@ import { formatNumber, formatCurrency, formatDateShort, getToday } from '../util
 import {
   FileText, Users, Package, FilePlus, TrendingUp,
   AlertCircle, Clock, ArrowRight, Receipt, AlertTriangle, FileCheck, BarChart3,
-  Download, ShieldCheck
+  Download, ShieldCheck, KeyRound
 } from 'lucide-react';
+import { useLicense } from '../license/LicenseGate';
+import { licenseExpiryText } from '../license/licenseMessages';
 
 export default function Dashboard() {
   const navigate = useNavigate();
+  const lic = useLicense();
+  // Warn two weeks ahead so the customer can renew before the app locks.
+  const licenseWarning = lic && lic.daysLeft != null && lic.daysLeft <= 14 ? lic : null;
   const [stats, setStats] = useState({
     totalInvoices: 0,
     todayInvoices: 0,
@@ -167,6 +172,34 @@ export default function Dashboard() {
               </div>
               <button className="btn btn-primary" onClick={handleGrantBackupPermission}>
                 ยืนยันและสำรองเลย
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* License about to expire */}
+        {licenseWarning && (
+          <div data-testid="license-expiry-banner" className="card" style={{
+            borderLeft: '4px solid var(--color-warning-500)',
+            marginBottom: '20px', background: 'var(--color-warning-50)'
+          }}>
+            <div className="card-body" style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+              <KeyRound size={28} color="var(--color-warning-600)" style={{ flexShrink: 0 }} />
+              <div style={{ flex: 1, minWidth: '220px', fontSize: '14px' }}>
+                <strong>
+                  {licenseWarning.daysLeft < 0
+                    ? 'license หมดอายุแล้ว'
+                    : licenseWarning.daysLeft === 0
+                      ? 'license หมดอายุวันนี้'
+                      : `license จะหมดอายุในอีก ${licenseWarning.daysLeft} วัน`}
+                </strong>
+                <div style={{ fontSize: '13px', color: 'var(--color-gray-600)', marginTop: '2px' }}>
+                  หมดอายุ {licenseExpiryText(licenseWarning.license, null)} — ติดต่อผู้ขายเพื่อขอ key ใหม่ แล้วใส่ในหน้า ตั้งค่า → ใบอนุญาตใช้งาน
+                  {licenseWarning.daysLeft < 0 && ' (โปรแกรมจะล็อกเมื่อเปิดครั้งถัดไป)'}
+                </div>
+              </div>
+              <button className="btn btn-outline" onClick={() => navigate('/settings?tab=license')}>
+                ใส่ key ใหม่
               </button>
             </div>
           </div>

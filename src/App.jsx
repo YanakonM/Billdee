@@ -5,6 +5,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import { useEffect, lazy, Suspense } from 'react';
 import { initializeSettings } from './db/database';
 import { isTauri } from './db/sqlStore';
+import { LicenseGate } from './license/LicenseGate';
 
 // The Tauri asset protocol serves files verbatim with no SPA fallback, so a
 // refresh (F5/Ctrl+R) while on e.g. /invoices would blank-screen the desktop
@@ -47,28 +48,30 @@ function AppInitializer({ children }) {
 function App() {
   return (
     <ErrorBoundary>
-      <AppProvider>
-        <AppInitializer>
-          <Router>
-            <Suspense fallback={<PageLoader />}>
-              <Routes>
-                <Route element={<Layout />}>
-                  <Route path="/" element={<Dashboard />} />
-                  <Route path="/customers" element={<Customers />} />
-                  <Route path="/products" element={<Products />} />
-                  <Route path="/create-invoice" element={<CreateInvoice />} />
-                  <Route path="/invoices" element={<InvoiceHistory />} />
-                  <Route path="/invoices/:id" element={<InvoiceHistory />} />
-                  <Route path="/reports" element={<Reports />} />
-                  <Route path="/quotations" element={<Quotations />} />
-                  <Route path="/credit-notes" element={<CreditNotes />} />
-                  <Route path="/settings" element={<Settings />} />
-                </Route>
-              </Routes>
-            </Suspense>
-          </Router>
-        </AppInitializer>
-      </AppProvider>
+      <LicenseGate>
+        <AppProvider>
+          <AppInitializer>
+            <Router>
+              <Suspense fallback={<PageLoader />}>
+                <Routes>
+                  <Route element={<Layout />}>
+                    <Route path="/" element={<Dashboard />} />
+                    <Route path="/customers" element={<Customers />} />
+                    <Route path="/products" element={<Products />} />
+                    <Route path="/create-invoice" element={<CreateInvoice />} />
+                    <Route path="/invoices" element={<InvoiceHistory />} />
+                    <Route path="/invoices/:id" element={<InvoiceHistory />} />
+                    <Route path="/reports" element={<Reports />} />
+                    <Route path="/quotations" element={<Quotations />} />
+                    <Route path="/credit-notes" element={<CreditNotes />} />
+                    <Route path="/settings" element={<Settings />} />
+                  </Route>
+                </Routes>
+              </Suspense>
+            </Router>
+          </AppInitializer>
+        </AppProvider>
+      </LicenseGate>
     </ErrorBoundary>
   );
 }
