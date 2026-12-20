@@ -17,10 +17,22 @@ describe('ใบเสร็จ/ใบกำกับภาษี', () => {
   it('ใบกำกับภาษีพิมพ์ต้นฉบับ + สำเนา ยกเว้นตอนขอเฉพาะต้นฉบับ (PDF) และกระดาษต่อเนื่อง', () => {
     const tax = { ...invoice, docType: 'tax_invoice', vatRate: 7, vatAmount: 7, grandTotal: 107 };
     const both = buildInvoicePrintHtml({ data: tax, paperSize: 'A4' });
-    expect(both).toContain('ต้นฉบับ (Original)');
-    expect(both).toContain('สำเนา (Copy)');
-    expect(buildInvoicePrintHtml({ data: tax, paperSize: 'A4', withCopy: false })).not.toContain('สำเนา (Copy)');
-    expect(buildInvoicePrintHtml({ data: tax, paperSize: '9x11' })).not.toContain('สำเนา (Copy)');
+    expect(both).toContain('>ต้นฉบับ<');
+    expect(both).toContain('>สำเนา<');
+    expect(buildInvoicePrintHtml({ data: tax, paperSize: 'A4', withCopy: false })).not.toContain('>สำเนา<');
+    expect(buildInvoicePrintHtml({ data: tax, paperSize: '9x11' })).not.toContain('>สำเนา<');
+  });
+
+  it('ไม่พิมพ์ส่วนที่ไม่จำเป็น: ชื่อเอกสารภาษาอังกฤษ ชื่อบริษัทภาษาอังกฤษ และช่องที่ว่าง', () => {
+    const html = buildInvoicePrintHtml({
+      data: { ...invoice, docType: 'tax_invoice', company: { ...company, nameEn: 'Example Co., Ltd.', email: '' }, preparedBy: '' },
+      paperSize: 'A4',
+    });
+    for (const text of ['Tax Invoice', 'Example Co., Ltd.', 'อีเมล', 'ผู้จัดทำ', 'ที่อยู่: -', 'ผู้ออก:']) {
+      expect(html).not.toContain(text);
+    }
+    // the seller's details are printed once, in the header
+    expect(html.split('0105536000014').length - 1).toBe(2); // original + copy
   });
 
   it('บอกขนาดกระดาษไว้ให้ตัวทำ PDF และ escape ข้อความผู้ใช้', () => {
@@ -39,6 +51,13 @@ describe('ใบเสร็จ/ใบกำกับภาษี', () => {
     expect(html).not.toContain('billdee-paper');
     expect(html).not.toContain('print-page');
     expect(buildThermalReceiptHtml({ data: invoice, widthMm: 80, cancelled: true })).toContain('(ยกเลิก)');
+    // same text sizes on both rolls: items 11px, notes 10px, never smaller
+    for (const w of [58, 80]) {
+      const slip = buildThermalReceiptHtml({ data: invoice, widthMm: w });
+      expect(slip).toContain('font-size:11px');
+      expect(slip).toMatch(/font-size:14px/);
+      expect(slip).not.toMatch(/font-size:[0-9]px|font-size:[0-9]\.[0-9]+px/);
+    }
   });
 });
 

@@ -2,8 +2,8 @@ import { formatNumber, formatDateThai } from '../../utils/helpers';
 import { invoiceHasDiscount, paginateInvoiceItems } from '../../utils/print';
 import { getPrintTheme } from './printTheme';
 import {
-  PrintPage, DocHeader, PartyAndMeta, SellerPanel, ItemsTable, Continued,
-  SummaryBlock, PaymentInfo, PromptPayBox, PaymentRow, Signatures,
+  PrintPage, DocHeader, PartyBlock, ItemsTable, Continued,
+  SummaryBlock, Notes, PaymentInfo, PromptPayBox, Signatures,
 } from './PrintParts';
 
 export const DOC_TITLES = {
@@ -18,8 +18,8 @@ export function docTitles(docType) {
 }
 
 // Invoice print layout shared by "create invoice", "invoice history" and the
-// PDF export. Header + customer info repeat on every page, totals/payment/
-// signatures appear only on the last page.
+// PDF export. Header (company + document number) and customer repeat on
+// every page, totals/payment/signatures appear only on the last page.
 //
 // On screen (preview) rows are split by *estimated* height. For printing,
 // pass `autoPaginate`: everything is rendered as one long sheet and
@@ -38,7 +38,7 @@ export default function InvoicePrintLayout({
   const company = data.company || {};
   const bank = data.bank || {};
   const theme = getPrintTheme(paperSize);
-  const [docTitle, docTitleEn] = docTitles(docType);
+  const [docTitle] = docTitles(docType);
   const payAmount = whtEnabled ? netPayable : grandTotal;
   const showDiscount = invoiceHasDiscount(items);
   const pages = autoPaginate ? [items] : paginateInvoiceItems(items, paperSize, data);
@@ -66,34 +66,34 @@ export default function InvoicePrintLayout({
             <DocHeader
               theme={theme}
               title={docTitle}
-              titleEn={docTitleEn}
-              subtitle={isTax ? (copy ? 'สำเนา (Copy)' : 'ต้นฉบับ (Original)') : ''}
+              subtitle={isTax ? (copy ? 'สำเนา' : 'ต้นฉบับ') : ''}
               cancelled={cancelled}
               company={company}
-            />
-            <PartyAndMeta
-              theme={theme}
-              party={customer || {}}
               meta={[
                 { label: 'เลขที่:', value: invoiceNumber, mono: true },
                 { label: 'วันที่:', value: formatDateThai(invoiceDate) },
+                { label: 'ผู้จัดทำ:', value: preparedBy },
               ]}
               pageLabel={autoPaginate || pages.length > 1 ? `หน้า ${pageIndex + 1}/${pages.length}` : null}
             />
-            <SellerPanel theme={theme} company={company} preparedBy={preparedBy} />
+            <PartyBlock theme={theme} party={customer || {}} />
             <ItemsTable theme={theme} items={pageItems} offset={itemOffset} showDiscount={showDiscount} />
 
             {(!isLast || autoPaginate) && <Continued theme={theme} nextPage={pageIndex + 2} />}
 
             {isLast && (
               <div data-print-footer="">
-                <SummaryBlock theme={theme} notes={notes} rows={rows} words={payAmount} />
-                <PaymentRow theme={theme}>
+                <SummaryBlock
+                  theme={theme}
+                  rows={rows}
+                  words={payAmount}
+                  qr={paymentMethod === 'transfer' && bank.promptPayId
+                    ? <PromptPayBox theme={theme} promptPayId={bank.promptPayId} amount={payAmount} />
+                    : null}
+                >
+                  <Notes theme={theme} text={notes} />
                   <PaymentInfo theme={theme} paymentMethod={paymentMethod} bank={bank} cashReceived={cashReceived} changeDue={changeDue} />
-                  {paymentMethod === 'transfer' && bank.promptPayId && (
-                    <PromptPayBox theme={theme} promptPayId={bank.promptPayId} amount={payAmount} />
-                  )}
-                </PaymentRow>
+                </SummaryBlock>
                 <Signatures theme={theme} labels={['ผู้รับสินค้า', 'รับชำระเงิน']} />
               </div>
             )}
