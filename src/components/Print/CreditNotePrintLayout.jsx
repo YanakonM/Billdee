@@ -1,6 +1,6 @@
 import { formatNumber, formatDateThai, bahtText } from '../../utils/helpers';
 import { getPrintTheme, wrap } from './printTheme';
-import { PrintPage, DocHeader, PartyAndMeta, SellerPanel, Signatures } from './PrintParts';
+import { PrintPage, DocHeader, PartyBlock, Signatures } from './PrintParts';
 
 // Credit note (ใบลดหนี้) / debit note (ใบเพิ่มหนี้). Shows what Thai
 // Revenue Code s.86/9–86/10 asks for: both parties, the referenced document,
@@ -18,7 +18,7 @@ export default function CreditNotePrintLayout({ data, paperSize = 'A4' }) {
   const isCredit = type !== 'debit';
   const sign = isCredit ? '-' : '+';
   const verb = isCredit ? 'ลด' : 'เพิ่ม';
-  const td = { ...theme.td, padding: theme.tight ? '4px 6px' : '7px 10px' };
+  const td = { ...theme.td, padding: theme.tight ? '3px 6px' : '6px 10px' };
   const amountCell = { ...td, textAlign: 'right', fontFamily: 'Inter, sans-serif', whiteSpace: 'nowrap', width: '32%' };
   const strongRow = { fontWeight: 700 };
   const before = amountBefore ?? (originalAmount + priorAdjustment);
@@ -37,24 +37,19 @@ export default function CreditNotePrintLayout({ data, paperSize = 'A4' }) {
       <DocHeader
         theme={theme}
         title={isCredit ? 'ใบลดหนี้' : 'ใบเพิ่มหนี้'}
-        titleEn={isCredit ? 'Credit Note' : 'Debit Note'}
         company={company}
-      />
-      <PartyAndMeta
-        theme={theme}
-        party={customer || {}}
         meta={[
           { label: 'เลขที่:', value: noteNumber, mono: true },
           { label: 'วันที่:', value: formatDateThai(date) },
           { label: 'อ้างอิงเอกสารเลขที่:', value: refInvoiceNumber, mono: true },
-          { label: 'ลงวันที่:', value: formatDateThai(refInvoiceDate) },
+          { label: 'ลงวันที่:', value: refInvoiceDate ? formatDateThai(refInvoiceDate) : '' },
+          { label: 'ผู้จัดทำ:', value: preparedBy },
         ]}
       />
-      <SellerPanel theme={theme} company={company} preparedBy={preparedBy} />
+      <PartyBlock theme={theme} party={customer || {}} />
 
-      <div data-print-section="reason" style={{ margin: `${theme.sectionGap} 0`, padding: theme.tight ? '6px 8px' : '10px 12px', border: `1px solid ${theme.borderLight}`, ...wrap }}>
-        <div style={{ fontWeight: 700, marginBottom: '4px' }}>เหตุผลที่{verb}หนี้:</div>
-        <div style={{ whiteSpace: 'pre-wrap' }}>{reason || '-'}</div>
+      <div data-print-section="reason" style={{ margin: `${theme.sectionGap} 0`, padding: theme.tight ? '4px 8px' : '8px 12px', border: `1px solid ${theme.borderLight}`, whiteSpace: 'pre-wrap', ...wrap }}>
+        <strong>เหตุผลที่{verb}หนี้:</strong> {reason || '-'}
       </div>
 
       <table data-print-section="amounts" style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed', margin: `${theme.sectionGap} 0` }}>

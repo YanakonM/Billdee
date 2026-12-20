@@ -3,7 +3,8 @@ import { openApp, goTo } from './helpers.js';
 
 // Regression test for "text overflowing the paper": an invoice with many
 // long line items must print as whole sheets — nothing taller or wider than
-// the page, the header repeated on each sheet, and the totals only once.
+// the page, the header repeated on each sheet, and the totals only once —
+// at full text size (pages are split, never shrunk).
 test('พิมพ์บิลรายการเยอะ ชื่อสินค้ายาว → ทุกหน้าอยู่ในกระดาษ ไม่ล้น', async ({ page }) => {
   await openApp(page);
   await goTo(page, '/create-invoice', 'สร้างใบเสร็จ');
@@ -49,6 +50,8 @@ test('พิมพ์บิลรายการเยอะ ชื่อสิ�
       maxRight = Math.max(maxRight, r.right);
     });
     return {
+      zoom: p.querySelector('.print-page-inner').style.zoom || '1',
+      fontSize: getComputedStyle(p.querySelector('tbody td') || p).fontSize,
       overflowY: Math.round(maxBottom - bottom),
       overflowX: Math.round(maxRight - right),
       hasHeader: !!p.querySelector('[data-print-section="header"]'),
@@ -59,6 +62,9 @@ test('พิมพ์บิลรายการเยอะ ชื่อสิ�
   }));
 
   for (const s of sheets) {
+    // fits by splitting pages, not by shrinking the text
+    expect(s.zoom).toBe('1');
+    expect(s.fontSize).toBe('12px');
     expect(s.overflowY).toBeLessThanOrEqual(1);
     expect(s.overflowX).toBeLessThanOrEqual(1);
     expect(s.hasHeader).toBe(true);

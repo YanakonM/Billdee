@@ -49,25 +49,48 @@ export function isNarrowPaper(size) {
 const PX_PER_MM = 96 / 25.4;
 export const mmToPx = mm => mm * PX_PER_MM;
 
-// Typography/spacing of the invoice print layout per paper "mode". The
-// layout component reads these too, so the paginator's estimate and the
-// actual rendering stay in sync.
+// Typography/spacing of the printed documents per paper "mode". The layout
+// components (via printTheme.js) and the paginator's estimate both read
+// these, so the estimate and the actual rendering stay in sync.
+//
+// Type sizes are the ones Billdee always used (v0.1.19). Smaller paper gets
+// less padding and fewer, merged blocks — never smaller text — and a page is
+// split instead of shrunk.
 export function getInvoiceLayoutMetrics(size) {
   const compact = size === '9x5.5';
   const dotMatrix = isDotMatrixPaper(size);
   const narrow = isNarrowPaper(size);
-  const fontPx = compact ? 10 : dotMatrix ? 10.5 : narrow ? 10.5 : 12;
-  const lineHeight = compact ? 1.22 : dotMatrix ? 1.28 : narrow ? 1.32 : 1.42;
-  const cellPadY = compact ? 2 : dotMatrix ? 3 : narrow ? 3 : 5;
-  const cellPadX = compact ? 5 : dotMatrix ? 6 : narrow ? 5 : 8;
-  return { compact, dotMatrix, narrow, fontPx, lineHeight, cellPadY, cellPadX };
+  const tight = compact || dotMatrix || narrow;
+  return {
+    compact, dotMatrix, narrow, tight,
+    fontPx: compact ? 10 : dotMatrix ? 10.5 : 12,
+    lineHeight: compact ? 1.22 : dotMatrix ? 1.28 : 1.42,
+    cellPadY: compact ? 2 : dotMatrix ? 3 : narrow ? 4 : 5,
+    cellPadX: compact ? 5 : dotMatrix ? 6 : narrow ? 4 : 8,
+    smallPx: 12, // customer/company details, notes, amount in words
+    tinyPx: 11, // page label, PromptPay id, signature date
+    payPx: compact || dotMatrix ? 11 : 12,
+    titlePx: compact ? 15 : dotMatrix ? 18 : 21,
+    companyPx: 18,
+    totalPx: compact || dotMatrix ? 14 : 15,
+    logoPx: compact ? 32 : dotMatrix ? 36 : 46,
+    sectionGapPx: compact ? 4 : tight ? 6 : 10,
+    headerPadPx: compact ? 4 : tight ? 5 : 8,
+    tableMarginPx: compact ? 4 : tight ? 5 : 8,
+    summaryPadPx: compact ? 2 : dotMatrix ? 3 : 4,
+    footerGapPx: compact ? 4 : tight ? 6 : 10,
+    qrPx: compact ? 80 : dotMatrix ? 90 : 100,
+    signSpacePx: compact ? 18 : dotMatrix ? 22 : 30,
+    signMarginPx: compact ? 6 : dotMatrix ? 10 : 18,
+    columnGapPx: tight ? 12 : 20,
+  };
 }
 
 // Column widths (percent of the table). Description takes what's left.
 export function getInvoiceColumns(size, { showDiscount = true } = {}) {
   const narrow = isNarrowPaper(size);
   const cols = narrow
-    ? { no: 6, qty: 9, unit: 8, price: 16, discount: 12, total: 18 }
+    ? { no: 6, qty: 9, unit: 9, price: 16, discount: 12, total: 18 }
     : { no: 7, qty: 8, unit: 8, price: 13, discount: 10, total: 15 };
   if (!showDiscount) cols.discount = 0;
   const used = cols.no + cols.qty + cols.unit + cols.price + cols.discount + cols.total;
@@ -94,64 +117,62 @@ export function estimateLines(text, widthPx, fontPx) {
   );
 }
 
-function blockLinesPx(texts, widthPx, fontPx, lineHeight) {
-  return texts
-    .filter(t => t !== undefined && t !== null && t !== '')
-    .reduce((sum, t) => sum + estimateLines(t, widthPx, fontPx) * fontPx * lineHeight, 0);
-}
-
 // Estimated vertical space (px) of the parts of a printed invoice page.
+// Mirrors the blocks in components/Print/PrintParts.jsx; used for the
+// on-screen preview only (printing measures the real heights).
 export function estimateInvoiceBlocks(data = {}, size = 'A4') {
   const cfg = getPaperConfig(size);
   const m = getInvoiceLayoutMetrics(size);
   const contentW = mmToPx(cfg.widthMm - cfg.marginMm * 2);
   const contentH = mmToPx(cfg.heightMm - cfg.marginMm * 2);
-  const lh = m.fontPx * m.lineHeight;
-  const tight = m.compact || m.dotMatrix || m.narrow;
-  const small = tight ? 11 : 12;
-  const smallLh = small * m.lineHeight;
-  const half = contentW / 2 - 16;
+  const line = px => px * m.lineHeight;
+  const lines = (text, widthPx, px) => (text ? estimateLines(text, widthPx, px) * line(px) : 0);
   const customer = data.customer || {};
   const company = data.company || {};
-
-  const header = (tight ? 46 : 64) + (company.nameEn ? smallLh : 0);
-  const customerBlock = Math.max(
-    smallLh + 4 + blockLinesPx([
-      customer.name || '-', customer.shopName,
-      `ที่อยู่: ${customer.address || '-'}`,
-      customer.taxId ? `เลขประจำตัวผู้เสียภาษี: ${customer.taxId} (สำนักงานใหญ่)` : '',
-      customer.phone ? `ผู้ติดต่อ: ${customer.phone}` : '',
-    ], half, small, m.lineHeight),
-    lh * 3 + 8,
-  ) + (tight ? 6 : 10);
-  const sellerBlock = Math.max(
-    smallLh + 4 + blockLinesPx([
-      company.name, `ที่อยู่: ${company.address || ''}`,
-      company.taxId ? `เลขประจำตัวผู้เสียภาษี: ${company.taxId} (สำนักงานใหญ่)` : '',
-    ], half, small, m.lineHeight),
-    smallLh * 3,
-  ) + (tight ? 12 : 18) + (tight ? 6 : 10);
-  const tableHead = small * m.lineHeight * 2 + m.cellPadY * 2 + 2 + (tight ? 10 : 20);
-  const top = header + (tight ? 12 : 22) + customerBlock + sellerBlock + tableHead;
-
-  const notesH = data.notes ? blockLinesPx([`หมายเหตุ: ${data.notes}`], contentW / 2, small, m.lineHeight) : 0;
-  const summaryRows = 2
-    + (data.billDiscount > 0 ? 1 : 0)
-    + (data.docType === 'tax_invoice' ? (data.vatIncluded ? 2 : 1) : 0)
-    + (data.whtEnabled ? 2 : 0);
-  const summaryH = Math.max(summaryRows * (lh + (m.dotMatrix ? 7 : 11)) + smallLh * 2 + 8, notesH);
   const bank = data.bank || {};
-  const payLines = 1 + (data.paymentMethod === 'transfer' && bank.bankName ? 2 : 0)
-    + (data.paymentMethod === 'cash' ? (data.cashReceived > 0 ? 3 : 1) : 0)
-    + (['check', 'credit'].includes(data.paymentMethod) ? 1 : 0);
-  const paymentH = (tight ? 14 : 22) + payLines * small * m.lineHeight + 4;
-  const qrH = data.paymentMethod === 'transfer' && bank.promptPayId
-    ? (m.compact ? 84 : 120) + (tight ? 70 : 90)
-    : 0;
-  const signaturesH = (m.compact ? 8 : m.dotMatrix ? 12 : 24) + (m.compact ? 12 : m.dotMatrix ? 16 : 28)
-    + 8 + smallLh * 2 + 6;
-  const footer = summaryH + paymentH + qrH + signaturesH;
-  const continued = smallLh + 8;
+
+  // Header: company letterhead (left) | title + number/date/page (right).
+  const rightW = Math.min(contentW * 0.45, 260);
+  const leftW = contentW - rightW - m.columnGapPx - (company.logo ? m.logoPx * 2 + 10 : 0);
+  const phones = [company.phone, company.mobile].filter(Boolean).join(', ');
+  const contact = [phones, company.email, company.website].filter(Boolean).join(' · ');
+  const companyH = lines(company.name || 'บริษัท', leftW, m.companyPx) * 0.9
+    + lines(company.address, leftW, m.smallPx)
+    + (company.taxId ? line(m.smallPx) : 0)
+    + lines(contact, leftW, m.smallPx);
+  const metaRows = 2 + (data.preparedBy ? 1 : 0) + (data.validUntil ? 1 : 0);
+  const docH = m.titlePx * 1.2 + metaRows * line(m.fontPx) + line(m.tinyPx);
+  const header = Math.max(companyH, docH, company.logo ? m.logoPx : 0) + m.headerPadPx + 2 + m.sectionGapPx;
+
+  const idLine = [customer.taxId && `เลขประจำตัวผู้เสียภาษี ${customer.taxId} (สำนักงานใหญ่)`, customer.phone && `โทร ${customer.phone}`]
+    .filter(Boolean).join(' · ');
+  const customerBlock = lines(`ลูกค้า: ${customer.name || '-'} ${customer.shopName || ''}`, contentW, m.smallPx)
+    + lines(customer.address && `ที่อยู่: ${customer.address}`, contentW, m.smallPx)
+    + lines(idLine, contentW, m.smallPx)
+    + m.sectionGapPx;
+  const tableHead = line(m.fontPx) * (m.narrow ? 2 : 1) + m.cellPadY * 2 + 2 + m.tableMarginPx * 2;
+  const top = header + customerBlock + tableHead;
+
+  // Footer: notes + payment (left) | QR | totals (right), then signatures.
+  const qr = data.paymentMethod === 'transfer' && bank.promptPayId;
+  const qrH = qr ? m.qrPx + line(m.smallPx) + line(m.tinyPx) : 0;
+  const totalsW = m.narrow ? contentW * 0.56 : 280;
+  const leftW2 = Math.max(80, contentW - totalsW - m.columnGapPx - (qr && !m.narrow ? m.qrPx + m.columnGapPx : 0));
+  const payLines = data.paymentMethod === 'transfer' && bank.bankName ? 2 : data.paymentMethod ? 1 : 0;
+  const leftH = lines(data.notes && `หมายเหตุ: ${data.notes}`, leftW2, m.smallPx)
+    + payLines * line(m.payPx) * 1.5
+    + (qr && m.narrow ? qrH : 0);
+  const plainRows = 1 + (data.billDiscount > 0 ? 1 : 0)
+    + (data.docType === 'tax_invoice' ? (data.vatIncluded ? 2 : 1) : 0)
+    + (data.whtEnabled ? 1 : 0);
+  const totalRows = 1 + (data.whtEnabled ? 1 : 0);
+  const totalsH = plainRows * (line(m.fontPx) + m.summaryPadPx * 2 + 1)
+    + totalRows * (line(m.totalPx) + m.summaryPadPx * 2 + 4)
+    + line(m.smallPx) * 1.5;
+  const summaryH = Math.max(leftH, qr && !m.narrow ? qrH : 0, totalsH);
+  const signaturesH = m.signMarginPx + m.signSpacePx + line(m.smallPx) + 4;
+  const footer = m.footerGapPx + summaryH + signaturesH;
+  const continued = line(m.smallPx) + 4;
 
   return { contentW, contentH, top, footer, continued };
 }

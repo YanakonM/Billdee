@@ -2,12 +2,12 @@ import { formatNumber, formatDateThai } from '../../utils/helpers';
 import { invoiceHasDiscount, paginateInvoiceItems } from '../../utils/print';
 import { getPrintTheme } from './printTheme';
 import {
-  PrintPage, DocHeader, PartyAndMeta, SellerPanel, ItemsTable, Continued,
-  SummaryBlock, PromptPayBox, PaymentRow, Signatures,
+  PrintPage, DocHeader, PartyBlock, ItemsTable, Continued,
+  SummaryBlock, Notes, PromptPayBox, Signatures, Joined, bankAccountParts,
 } from './PrintParts';
 
-// Quotation (ใบเสนอราคา) — same family look as the invoice: full company
-// header, customer block, paginated item table, totals, bank details and a
+// Quotation (ใบเสนอราคา) — same family look as the invoice: company
+// letterhead, customer block, paginated item table, totals, bank details and a
 // PromptPay QR *without* a fixed amount (the customer decides when/how much
 // to pay, e.g. a deposit, after accepting the quote).
 export default function QuotationPrintLayout({ data, paperSize = 'A4', autoPaginate = false }) {
@@ -37,46 +37,39 @@ export default function QuotationPrintLayout({ data, paperSize = 'A4', autoPagin
         const isLast = pageIndex === pages.length - 1;
         return (
           <PrintPage key={`quotation-page-${pageIndex}`} theme={theme} index={pageIndex} autoPaginate={autoPaginate}>
-            <DocHeader theme={theme} title="ใบเสนอราคา" titleEn="Quotation" company={company} />
-            <PartyAndMeta
+            <DocHeader
               theme={theme}
-              label="เสนอราคาแก่:"
-              party={customer || {}}
+              title="ใบเสนอราคา"
+              company={company}
               meta={[
                 { label: 'เลขที่:', value: quotationNumber, mono: true },
                 { label: 'วันที่:', value: formatDateThai(date) },
-                { label: 'ใช้ได้ถึง:', value: formatDateThai(validUntil) },
+                { label: 'ใช้ได้ถึง:', value: validUntil ? formatDateThai(validUntil) : '' },
+                { label: 'ผู้จัดทำ:', value: preparedBy },
               ]}
               pageLabel={autoPaginate || pages.length > 1 ? `หน้า ${pageIndex + 1}/${pages.length}` : null}
             />
-            <SellerPanel theme={theme} company={company} preparedBy={preparedBy} />
+            <PartyBlock theme={theme} label="เสนอราคาแก่:" party={customer || {}} />
             <ItemsTable theme={theme} items={pageItems} offset={itemOffset} showDiscount={showDiscount} />
 
             {(!isLast || autoPaginate) && <Continued theme={theme} nextPage={pageIndex + 2} />}
 
             {isLast && (
               <div data-print-footer="">
-                <SummaryBlock theme={theme} notes={notes} notesLabel="หมายเหตุ / เงื่อนไข:" rows={rows} words={grandTotal} />
-                {validUntil && (
-                  <div style={{ fontSize: theme.small, color: theme.muted, marginTop: '4px' }}>
-                    ใบเสนอราคานี้มีผลถึงวันที่ {formatDateThai(validUntil)}
-                  </div>
-                )}
-                {hasBank && (
-                  <PaymentRow theme={theme}>
-                    <div data-print-section="payment" style={{ flex: '1 1 0', fontSize: theme.small, overflowWrap: 'anywhere' }}>
-                      <div style={{ fontWeight: 700, marginBottom: '4px' }}>ช่องทางการชำระเงิน (เมื่อยืนยันการสั่งซื้อ):</div>
-                      {bank.bankName && (
-                        <>
-                          <div>- ชื่อบัญชี: {bank.accountName}</div>
-                          <div>- ธนาคาร {bank.bankName} เลขที่บัญชี {bank.accountNumber}</div>
-                        </>
-                      )}
-                      {bank.promptPayId && <div>- พร้อมเพย์: {bank.promptPayId}</div>}
+                <SummaryBlock
+                  theme={theme}
+                  rows={rows}
+                  words={grandTotal}
+                  qr={bank.promptPayId ? <PromptPayBox theme={theme} promptPayId={bank.promptPayId} amount={0} /> : null}
+                >
+                  <Notes theme={theme} label="หมายเหตุ / เงื่อนไข:" text={notes} />
+                  {hasBank && (
+                    <div data-print-section="payment" style={{ fontSize: theme.payFont, overflowWrap: 'anywhere' }}>
+                      <strong>ชำระเงินได้ที่:</strong>{' '}
+                      <Joined parts={[...bankAccountParts(bank), bank.promptPayId && `พร้อมเพย์ ${bank.promptPayId}`]} />
                     </div>
-                    {bank.promptPayId && <PromptPayBox theme={theme} promptPayId={bank.promptPayId} amount={0} />}
-                  </PaymentRow>
-                )}
+                  )}
+                </SummaryBlock>
                 <Signatures theme={theme} labels={['ผู้เสนอราคา', 'ผู้อนุมัติ / ลูกค้า']} />
               </div>
             )}

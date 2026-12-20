@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   PRINT_ITEMS_PER_PAGE, paginatePrintItems, paginateInvoiceItems,
-  estimateLines, visualLength, getInvoiceColumns, estimateItemRowPx,
+  estimateLines, visualLength, getInvoiceColumns, estimateItemRowPx, getInvoiceLayoutMetrics,
 } from './print.js';
 
 const item = (description, extra = {}) => ({ description, quantity: 1, unit: 'ชิ้น', unitPrice: 10, discount: 0, total: 10, ...extra });
@@ -17,6 +17,16 @@ describe('paginatePrintItems (legacy fixed count)', () => {
 
   it('still returns one page for an empty invoice', () => {
     expect(paginatePrintItems([])).toEqual([[]]);
+  });
+});
+
+describe('type sizes', () => {
+  it('stay at the sizes Billdee always printed with — small paper is never given smaller text', () => {
+    expect(getInvoiceLayoutMetrics('A4')).toMatchObject({ fontPx: 12, smallPx: 12, titlePx: 21, companyPx: 18 });
+    expect(getInvoiceLayoutMetrics('Letter')).toMatchObject({ fontPx: 12, smallPx: 12 });
+    expect(getInvoiceLayoutMetrics('A5')).toMatchObject({ fontPx: 12, smallPx: 12, titlePx: 21, companyPx: 18 });
+    expect(getInvoiceLayoutMetrics('9x11')).toMatchObject({ fontPx: 10.5, smallPx: 12, titlePx: 18, companyPx: 18 });
+    expect(getInvoiceLayoutMetrics('9x5.5')).toMatchObject({ fontPx: 10, smallPx: 12, titlePx: 15, companyPx: 18 });
   });
 });
 
