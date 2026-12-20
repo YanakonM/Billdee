@@ -15,7 +15,7 @@ import LicenseSettings from '../components/License/LicenseSettings';
 import { storageMode, setStorageMode, getPbUrl, applyPbUrl, pingPb } from '../db/pocketbase';
 import { getSupabaseUrl, getSupabaseKey, setSupabaseConfig, pingSupabase } from '../db/supabaseStore';
 import { isTauri } from '../db/sqlStore';
-import { checkForUpdate, installUpdate } from '../utils/updater';
+import { checkForUpdate, installUpdate, getAppVersion } from '../utils/updater';
 import { isValidThaiTaxId, setDateEra } from '../utils/helpers';
 
 export default function Settings() {
@@ -51,10 +51,14 @@ export default function Settings() {
   const [sbUrl, setSbUrl] = useState(getSupabaseUrl());
   const [sbKey, setSbKey] = useState(getSupabaseKey());
   const [sbStatus, setSbStatus] = useState(null); // null | 'checking' | 'ok' | 'fail'
-  const [update, setUpdate] = useState(null); // { available, version, notes, update } | { available:false }
+  const [update, setUpdate] = useState(null); // { available, version, notes, update } | { available:false } | { error }
   const [updateBusy, setUpdateBusy] = useState(false);
+  const [appVersion, setAppVersion] = useState('');
 
   useEffect(() => { loadSettings(); }, []);
+  useEffect(() => {
+    getAppVersion().then(v => setAppVersion(v || '')).catch(() => {});
+  }, []);
 
   async function loadSettings() {
     await initializeSettings();
@@ -133,6 +137,7 @@ export default function Settings() {
       if (res.available) showToast(`มีเวอร์ชันใหม่ ${res.version}`);
       else if (res.supported) showToast('ใช้เวอร์ชันล่าสุดอยู่แล้ว');
     } catch (err) {
+      setUpdate({ error: err.message || String(err) });
       showToast('ตรวจอัปเดตไม่สำเร็จ: ' + err.message, 'error');
     } finally {
       setUpdateBusy(false);
@@ -851,9 +856,14 @@ export default function Settings() {
                     <div className="card" style={{ marginTop: '28px', border: '1px solid var(--color-primary-200)' }}>
                       <div className="card-body">
                         <h4 style={{ marginBottom: '8px' }}>⬆️ อัปเดตโปรแกรม</h4>
-                        <p style={{ fontSize: '13px', color: 'var(--color-gray-500)', marginBottom: '16px' }}>
+                        <p style={{ fontSize: '13px', color: 'var(--color-gray-500)', marginBottom: '12px' }}>
                           ตรวจหาเวอร์ชันใหม่จาก GitHub แล้วกดอัปเดตได้ในแอปเลย — โปรแกรมจะดาวน์โหลด ติดตั้ง และรีสตาร์ทให้อัตโนมัติ (ข้อมูลไม่หาย)
                         </p>
+                        {appVersion && (
+                          <div style={{ fontSize: '14px', marginBottom: '12px' }}>
+                            เวอร์ชันที่ใช้อยู่: <strong>{appVersion}</strong>
+                          </div>
+                        )}
                         {update?.available ? (
                           <div>
                             <div style={{ fontSize: '14px', marginBottom: '12px' }}>
@@ -867,9 +877,21 @@ export default function Settings() {
                             </button>
                           </div>
                         ) : (
-                          <button className="btn btn-outline" onClick={handleCheckUpdate} disabled={updateBusy}>
-                            <RefreshCw size={18} /> {updateBusy ? 'กำลังตรวจสอบ...' : 'ตรวจหาอัปเดต'}
-                          </button>
+                          <div>
+                            <button className="btn btn-outline" onClick={handleCheckUpdate} disabled={updateBusy}>
+                              <RefreshCw size={18} /> {updateBusy ? 'กำลังตรวจสอบ...' : 'ตรวจหาอัปเดต'}
+                            </button>
+                            {!updateBusy && update?.supported && !update.available && (
+                              <div style={{ fontSize: '13px', color: 'var(--color-success-600)', marginTop: '8px' }}>
+                                ✓ เป็นเวอร์ชันล่าสุดแล้ว ยังไม่มีเวอร์ชันใหม่บน GitHub
+                              </div>
+                            )}
+                            {!updateBusy && update?.error && (
+                              <div style={{ fontSize: '13px', color: 'var(--color-danger-600)', marginTop: '8px' }}>
+                                ตรวจไม่สำเร็จ: {update.error} (เช็คอินเทอร์เน็ตแล้วลองใหม่)
+                              </div>
+                            )}
+                          </div>
                         )}
                       </div>
                     </div>
