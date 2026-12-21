@@ -21,12 +21,17 @@ describe('paginatePrintItems (legacy fixed count)', () => {
 });
 
 describe('type sizes', () => {
-  it('stay at the sizes Billdee always printed with — small paper is never given smaller text', () => {
-    expect(getInvoiceLayoutMetrics('A4')).toMatchObject({ fontPx: 12, smallPx: 12, titlePx: 21, companyPx: 18 });
-    expect(getInvoiceLayoutMetrics('Letter')).toMatchObject({ fontPx: 12, smallPx: 12 });
-    expect(getInvoiceLayoutMetrics('A5')).toMatchObject({ fontPx: 12, smallPx: 12, titlePx: 21, companyPx: 18 });
-    expect(getInvoiceLayoutMetrics('9x11')).toMatchObject({ fontPx: 10.5, smallPx: 12, titlePx: 18, companyPx: 18 });
-    expect(getInvoiceLayoutMetrics('9x5.5')).toMatchObject({ fontPx: 10, smallPx: 12, titlePx: 15, companyPx: 18 });
+  it('are large enough to read on paper — never below 12px for items, largest on dot-matrix forms', () => {
+    expect(getInvoiceLayoutMetrics('A4')).toMatchObject({ fontPx: 13, smallPx: 13, titlePx: 22, companyPx: 20, totalPx: 17 });
+    expect(getInvoiceLayoutMetrics('Letter')).toMatchObject({ fontPx: 13, smallPx: 13 });
+    expect(getInvoiceLayoutMetrics('A5')).toMatchObject({ fontPx: 12, smallPx: 12, titlePx: 20, companyPx: 18 });
+    // 9x11" continuous form (LQ-310): 10.5px printed too small and faint,
+    // and 15px was still asked to be bigger.
+    expect(getInvoiceLayoutMetrics('9x11')).toMatchObject({ fontPx: 17, smallPx: 16, titlePx: 26, companyPx: 24, totalPx: 20, fontWeight: 500 });
+    expect(getInvoiceLayoutMetrics('9x5.5')).toMatchObject({ fontPx: 13, smallPx: 12, titlePx: 18, companyPx: 18, fontWeight: 500 });
+    for (const size of ['A4', 'A5', 'Letter', '9x5.5', '9x11']) {
+      expect(getInvoiceLayoutMetrics(size).fontPx).toBeGreaterThanOrEqual(12);
+    }
   });
 });
 
@@ -45,7 +50,7 @@ describe('text measurement helpers', () => {
   });
 
   it('column widths add up to 100% and drop the discount column when unused', () => {
-    for (const size of ['A4', 'A5', '9x5.5']) {
+    for (const size of ['A4', 'A5', 'Letter', '9x5.5', '9x11', '80mm']) {
       for (const showDiscount of [true, false]) {
         const c = getInvoiceColumns(size, { showDiscount });
         expect(c.no + c.description + c.qty + c.unit + c.price + c.discount + c.total).toBe(100);

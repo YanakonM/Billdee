@@ -8,9 +8,10 @@ import { wrap } from './printTheme';
 // note). Each block is plain inline-styled markup so it renders the same in
 // the on-screen preview, the print iframe and the PDF export.
 //
-// The text keeps its full size on every paper; to fit a small sheet the
-// blocks are merged (company details live in the header, totals sit beside
-// the payment details and QR) and empty fields are left out.
+// The text keeps its full size on every paper; to make room the blocks are
+// merged (company details live in the header, totals sit beside the payment
+// details and QR) and empty fields are left out. On dot-matrix paper all text
+// is black and a little heavier so it doesn't print faint.
 
 // One physical sheet. With `autoPaginate` the sheet holds everything and
 // autoPaginatePrintPages() later splits it by measured height.
@@ -20,7 +21,7 @@ export function PrintPage({ theme, index = 0, autoPaginate = false, children }) 
       className="invoice-paper print-page"
       data-print-page={index + 1}
       data-autopaginate={autoPaginate ? '' : undefined}
-      style={{ fontSize: `${theme.fontPx}px`, lineHeight: theme.lineHeight, color: theme.ink, maxWidth: `${getPaperConfig(theme.paperSize).widthMm}mm` }}
+      style={{ fontSize: `${theme.fontPx}px`, lineHeight: theme.lineHeight, fontWeight: theme.fontWeight, color: theme.ink, maxWidth: `${getPaperConfig(theme.paperSize).widthMm}mm` }}
     >
       <div className="print-page-inner">{children}</div>
     </section>
@@ -176,12 +177,12 @@ export function SummaryBlock({ theme, children, qr, rows = [], words }) {
       <div style={{ width: theme.totalsWidth, flexShrink: 0 }}>
         {rows.filter(Boolean).map(r => (r.total ? (
           <div key={r.label} style={{ ...theme.row, borderBottom: 'none', padding: `${theme.summaryPadPx + 2}px 0`, borderTop: `2px solid ${theme.borderStrong}`, fontWeight: 800, fontSize: theme.totalFont }}>
-            <span>{r.label}</span>
-            <span style={{ fontFamily: 'Inter, sans-serif', whiteSpace: 'nowrap' }}>{r.value}</span>
+            <span style={{ minWidth: 0 }}>{r.label}</span>
+            <span style={{ fontFamily: 'Inter, sans-serif', whiteSpace: 'nowrap', flexShrink: 0 }}>{r.value}</span>
           </div>
         ) : (
           <div key={r.label} style={theme.row}>
-            <span>{r.label}</span>
+            <span style={{ minWidth: 0 }}>{r.label}</span>
             <span style={theme.amount}>{r.value}</span>
           </div>
         )))}

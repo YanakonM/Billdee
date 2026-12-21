@@ -33,7 +33,7 @@ export function getPrintTheme(paperSize = 'A4') {
     logoHeight: px(m.logoPx),
     totalFont: px(m.totalPx),
     columnGap: px(m.columnGapPx),
-    totalsWidth: narrow ? '56%' : '280px',
+    totalsWidth: narrow ? '56%' : px(m.totalsPx),
     ink: dotMatrix ? '#000' : '#1e293b',
     muted: dotMatrix ? '#000' : '#64748b',
     subText: dotMatrix ? '#000' : '#475569',
@@ -52,6 +52,6 @@ export function getPrintTheme(paperSize = 'A4') {
       ...(narrow ? { letterSpacing: '-0.2px', paddingLeft: '3px', paddingRight: '3px' } : {}),
     },
     row: { display: 'flex', justifyContent: 'space-between', gap: '8px', padding: summaryPad, borderBottom: `1px solid ${borderLight}` },
-    amount: { fontFamily: 'Inter, sans-serif', fontWeight: 600, whiteSpace: 'nowrap' },
+    amount: { fontFamily: 'Inter, sans-serif', fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 },
   };
 }

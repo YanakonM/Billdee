@@ -53,45 +53,66 @@ export const mmToPx = mm => mm * PX_PER_MM;
 // components (via printTheme.js) and the paginator's estimate both read
 // these, so the estimate and the actual rendering stay in sync.
 //
-// Type sizes are the ones Billdee always used (v0.1.19). Smaller paper gets
-// less padding and fewer, merged blocks — never smaller text — and a page is
-// split instead of shrunk.
+// Text is sized to be read on paper, not to squeeze a page: when the items
+// don't fit, the page is split (header repeated) instead of shrunk. The
+// continuous forms of dot-matrix printers get the largest, heaviest text —
+// thin 10-11px text came out small and faint on an LQ-310.
+const TYPE_SIZES = {
+  // fontPx: items, header meta; smallPx: company/customer details, notes;
+  // tinyPx: page label, PromptPay id, signature date.
+  regular: { fontPx: 13, lineHeight: 1.42, smallPx: 13, tinyPx: 12, payPx: 13, titlePx: 22, companyPx: 20, totalPx: 17, logoPx: 50, qrPx: 100, fontWeight: 400 },
+  narrow: { fontPx: 12, lineHeight: 1.38, smallPx: 12, tinyPx: 11, payPx: 12, titlePx: 20, companyPx: 18, totalPx: 16, logoPx: 44, qrPx: 90, fontWeight: 400 },
+  dotMatrix: { fontPx: 17, lineHeight: 1.3, smallPx: 16, tinyPx: 14, payPx: 16, titlePx: 26, companyPx: 24, totalPx: 20, logoPx: 44, qrPx: 110, fontWeight: 500 },
+  compact: { fontPx: 13, lineHeight: 1.22, smallPx: 12, tinyPx: 11, payPx: 12, titlePx: 18, companyPx: 18, totalPx: 15, logoPx: 32, qrPx: 80, fontWeight: 500 },
+};
+
+// 9x5.5" is a dot-matrix form too, but half the height: it keeps smaller
+// text ("compact") so a typical bill still fits one sheet.
+function layoutMode(size) {
+  if (size === '9x5.5') return 'compact';
+  if (isDotMatrixPaper(size)) return 'dotMatrix';
+  if (isNarrowPaper(size)) return 'narrow';
+  return 'regular';
+}
+
 export function getInvoiceLayoutMetrics(size) {
   const compact = size === '9x5.5';
   const dotMatrix = isDotMatrixPaper(size);
   const narrow = isNarrowPaper(size);
   const tight = compact || dotMatrix || narrow;
+  const mode = layoutMode(size);
+  const pick = (c, d, n, r) => ({ compact: c, dotMatrix: d, narrow: n, regular: r })[mode];
   return {
     compact, dotMatrix, narrow, tight,
-    fontPx: compact ? 10 : dotMatrix ? 10.5 : 12,
-    lineHeight: compact ? 1.22 : dotMatrix ? 1.28 : 1.42,
-    cellPadY: compact ? 2 : dotMatrix ? 3 : narrow ? 4 : 5,
-    cellPadX: compact ? 5 : dotMatrix ? 6 : narrow ? 4 : 8,
-    smallPx: 12, // customer/company details, notes, amount in words
-    tinyPx: 11, // page label, PromptPay id, signature date
-    payPx: compact || dotMatrix ? 11 : 12,
-    titlePx: compact ? 15 : dotMatrix ? 18 : 21,
-    companyPx: 18,
-    totalPx: compact || dotMatrix ? 14 : 15,
-    logoPx: compact ? 32 : dotMatrix ? 36 : 46,
-    sectionGapPx: compact ? 4 : tight ? 6 : 10,
-    headerPadPx: compact ? 4 : tight ? 5 : 8,
-    tableMarginPx: compact ? 4 : tight ? 5 : 8,
-    summaryPadPx: compact ? 2 : dotMatrix ? 3 : 4,
-    footerGapPx: compact ? 4 : tight ? 6 : 10,
-    qrPx: compact ? 80 : dotMatrix ? 90 : 100,
-    signSpacePx: compact ? 18 : dotMatrix ? 22 : 30,
-    signMarginPx: compact ? 6 : dotMatrix ? 10 : 18,
+    ...TYPE_SIZES[mode],
+    cellPadY: pick(2, 4, 4, 5),
+    cellPadX: pick(5, 6, 4, 8),
+    sectionGapPx: pick(4, 8, 6, 10),
+    headerPadPx: pick(4, 6, 5, 8),
+    tableMarginPx: pick(4, 6, 5, 8),
+    summaryPadPx: pick(2, 3, 4, 4),
+    footerGapPx: pick(4, 8, 6, 10),
+    signSpacePx: pick(18, 28, 30, 30),
+    signMarginPx: pick(6, 12, 18, 18),
     columnGapPx: tight ? 12 : 20,
+    // Totals column: room for "จำนวนเงินรวมทั้งสิ้น" and an 8-digit amount
+    // side by side at totalPx. On narrow paper it is a share of the width.
+    totalsPx: pick(290, 340, 0, 300),
   };
 }
 
 // Column widths (percent of the table). Description takes what's left.
+// The 9x11" form prints the largest text, so its number columns are wider:
+// "1,234,567.50", "123,456.75" and the heading "ราคาต่อหน่วย" stay on one line.
+const COLUMN_SETS = {
+  regular: { no: 7, qty: 8, unit: 8, price: 13, discount: 11, total: 15 },
+  compact: { no: 7, qty: 8, unit: 8, price: 13, discount: 10, total: 15 },
+  narrow: { no: 6, qty: 9, unit: 9, price: 16, discount: 12, total: 18 },
+  dotMatrix: { no: 7, qty: 8, unit: 9, price: 14, discount: 11, total: 16 },
+};
+
 export function getInvoiceColumns(size, { showDiscount = true } = {}) {
-  const narrow = isNarrowPaper(size);
-  const cols = narrow
-    ? { no: 6, qty: 9, unit: 9, price: 16, discount: 12, total: 18 }
-    : { no: 7, qty: 8, unit: 8, price: 13, discount: 10, total: 15 };
+  const cols = { ...COLUMN_SETS[layoutMode(size)] };
   if (!showDiscount) cols.discount = 0;
   const used = cols.no + cols.qty + cols.unit + cols.price + cols.discount + cols.total;
   return { ...cols, description: 100 - used };
@@ -156,7 +177,7 @@ export function estimateInvoiceBlocks(data = {}, size = 'A4') {
   // Footer: notes + payment (left) | QR | totals (right), then signatures.
   const qr = data.paymentMethod === 'transfer' && bank.promptPayId;
   const qrH = qr ? m.qrPx + line(m.smallPx) + line(m.tinyPx) : 0;
-  const totalsW = m.narrow ? contentW * 0.56 : 280;
+  const totalsW = m.narrow ? contentW * 0.56 : m.totalsPx;
   const leftW2 = Math.max(80, contentW - totalsW - m.columnGapPx - (qr && !m.narrow ? m.qrPx + m.columnGapPx : 0));
   const payLines = data.paymentMethod === 'transfer' && bank.bankName ? 2 : data.paymentMethod ? 1 : 0;
   const leftH = lines(data.notes && `หมายเหตุ: ${data.notes}`, leftW2, m.smallPx)

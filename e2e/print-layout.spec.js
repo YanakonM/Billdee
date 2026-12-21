@@ -64,7 +64,7 @@ test('พิมพ์บิลรายการเยอะ ชื่อสิ�
   for (const s of sheets) {
     // fits by splitting pages, not by shrinking the text
     expect(s.zoom).toBe('1');
-    expect(s.fontSize).toBe('12px');
+    expect(s.fontSize).toBe('13px');
     expect(s.overflowY).toBeLessThanOrEqual(1);
     expect(s.overflowX).toBeLessThanOrEqual(1);
     expect(s.hasHeader).toBe(true);
