@@ -25,8 +25,9 @@ describe('type sizes', () => {
     expect(getInvoiceLayoutMetrics('A4')).toMatchObject({ fontPx: 13, smallPx: 13, titlePx: 22, companyPx: 20, totalPx: 17 });
     expect(getInvoiceLayoutMetrics('Letter')).toMatchObject({ fontPx: 13, smallPx: 13 });
     expect(getInvoiceLayoutMetrics('A5')).toMatchObject({ fontPx: 12, smallPx: 12, titlePx: 20, companyPx: 18 });
-    // 9x11" continuous form (LQ-310): 10.5px printed too small and faint.
-    expect(getInvoiceLayoutMetrics('9x11')).toMatchObject({ fontPx: 15, smallPx: 14, titlePx: 24, companyPx: 22, totalPx: 18, fontWeight: 500 });
+    // 9x11" continuous form (LQ-310): 10.5px printed too small and faint,
+    // and 15px was still asked to be bigger.
+    expect(getInvoiceLayoutMetrics('9x11')).toMatchObject({ fontPx: 17, smallPx: 16, titlePx: 26, companyPx: 24, totalPx: 20, fontWeight: 500 });
     expect(getInvoiceLayoutMetrics('9x5.5')).toMatchObject({ fontPx: 13, smallPx: 12, titlePx: 18, companyPx: 18, fontWeight: 500 });
     for (const size of ['A4', 'A5', 'Letter', '9x5.5', '9x11']) {
       expect(getInvoiceLayoutMetrics(size).fontPx).toBeGreaterThanOrEqual(12);
@@ -49,7 +50,7 @@ describe('text measurement helpers', () => {
   });
 
   it('column widths add up to 100% and drop the discount column when unused', () => {
-    for (const size of ['A4', 'A5', '9x5.5']) {
+    for (const size of ['A4', 'A5', 'Letter', '9x5.5', '9x11', '80mm']) {
       for (const showDiscount of [true, false]) {
         const c = getInvoiceColumns(size, { showDiscount });
         expect(c.no + c.description + c.qty + c.unit + c.price + c.discount + c.total).toBe(100);

@@ -62,16 +62,25 @@ const TYPE_SIZES = {
   // tinyPx: page label, PromptPay id, signature date.
   regular: { fontPx: 13, lineHeight: 1.42, smallPx: 13, tinyPx: 12, payPx: 13, titlePx: 22, companyPx: 20, totalPx: 17, logoPx: 50, qrPx: 100, fontWeight: 400 },
   narrow: { fontPx: 12, lineHeight: 1.38, smallPx: 12, tinyPx: 11, payPx: 12, titlePx: 20, companyPx: 18, totalPx: 16, logoPx: 44, qrPx: 90, fontWeight: 400 },
-  dotMatrix: { fontPx: 15, lineHeight: 1.3, smallPx: 14, tinyPx: 13, payPx: 14, titlePx: 24, companyPx: 22, totalPx: 18, logoPx: 44, qrPx: 110, fontWeight: 500 },
+  dotMatrix: { fontPx: 17, lineHeight: 1.3, smallPx: 16, tinyPx: 14, payPx: 16, titlePx: 26, companyPx: 24, totalPx: 20, logoPx: 44, qrPx: 110, fontWeight: 500 },
   compact: { fontPx: 13, lineHeight: 1.22, smallPx: 12, tinyPx: 11, payPx: 12, titlePx: 18, companyPx: 18, totalPx: 15, logoPx: 32, qrPx: 80, fontWeight: 500 },
 };
+
+// 9x5.5" is a dot-matrix form too, but half the height: it keeps smaller
+// text ("compact") so a typical bill still fits one sheet.
+function layoutMode(size) {
+  if (size === '9x5.5') return 'compact';
+  if (isDotMatrixPaper(size)) return 'dotMatrix';
+  if (isNarrowPaper(size)) return 'narrow';
+  return 'regular';
+}
 
 export function getInvoiceLayoutMetrics(size) {
   const compact = size === '9x5.5';
   const dotMatrix = isDotMatrixPaper(size);
   const narrow = isNarrowPaper(size);
   const tight = compact || dotMatrix || narrow;
-  const mode = compact ? 'compact' : dotMatrix ? 'dotMatrix' : narrow ? 'narrow' : 'regular';
+  const mode = layoutMode(size);
   const pick = (c, d, n, r) => ({ compact: c, dotMatrix: d, narrow: n, regular: r })[mode];
   return {
     compact, dotMatrix, narrow, tight,
@@ -88,16 +97,22 @@ export function getInvoiceLayoutMetrics(size) {
     columnGapPx: tight ? 12 : 20,
     // Totals column: room for "จำนวนเงินรวมทั้งสิ้น" and an 8-digit amount
     // side by side at totalPx. On narrow paper it is a share of the width.
-    totalsPx: pick(290, 320, 0, 300),
+    totalsPx: pick(290, 340, 0, 300),
   };
 }
 
 // Column widths (percent of the table). Description takes what's left.
+// The 9x11" form prints the largest text, so its number columns are wider:
+// "1,234,567.50", "123,456.75" and the heading "ราคาต่อหน่วย" stay on one line.
+const COLUMN_SETS = {
+  regular: { no: 7, qty: 8, unit: 8, price: 13, discount: 11, total: 15 },
+  compact: { no: 7, qty: 8, unit: 8, price: 13, discount: 10, total: 15 },
+  narrow: { no: 6, qty: 9, unit: 9, price: 16, discount: 12, total: 18 },
+  dotMatrix: { no: 7, qty: 8, unit: 9, price: 14, discount: 11, total: 16 },
+};
+
 export function getInvoiceColumns(size, { showDiscount = true } = {}) {
-  const narrow = isNarrowPaper(size);
-  const cols = narrow
-    ? { no: 6, qty: 9, unit: 9, price: 16, discount: 12, total: 18 }
-    : { no: 7, qty: 8, unit: 8, price: 13, discount: 10, total: 15 };
+  const cols = { ...COLUMN_SETS[layoutMode(size)] };
   if (!showDiscount) cols.discount = 0;
   const used = cols.no + cols.qty + cols.unit + cols.price + cols.discount + cols.total;
   return { ...cols, description: 100 - used };
