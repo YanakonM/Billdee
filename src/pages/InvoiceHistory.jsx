@@ -2,12 +2,12 @@ import { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Header from '../components/Layout/Header';
 import Modal from '../components/Common/Modal';
-import PaperSizeSelect from '../components/Common/PaperSizeSelect';
-import InvoicePreview from '../components/Print/InvoicePreview';
+import PrintPreviewPanel from '../components/Print/PrintPreviewPanel';
 import { docTitles } from '../components/Print/InvoicePrintLayout';
 import { db, updateStock } from '../db/database';
 import { useApp } from '../context/AppContext';
 import { useDocumentExport } from '../hooks/useDocumentExport';
+import { usePrintFont } from '../hooks/usePrintFont';
 import { formatNumber, formatDateShort, formatDateThai } from '../utils/helpers';
 import { formatBillingMonth, summarizeInvoicesByMonth } from '../utils/monthlySummary';
 import { printHtml } from '../utils/print';
@@ -29,6 +29,8 @@ export default function InvoiceHistory() {
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [showPreview, setShowPreview] = useState(false);
   const [paperSize, setPaperSize] = useState('A4');
+  const { fontFor, setFontFor } = usePrintFont();
+  const fontPx = fontFor(paperSize);
 
   useEffect(() => { loadInvoices(); }, []);
 
@@ -155,13 +157,15 @@ export default function InvoiceHistory() {
     setShowPreview(true);
   }
 
-  // Reprint on the chosen paper (58/80mm slip or a full sheet).
-  function handlePrint(inv, size = paperSize) {
-    const target = inv || selectedInvoice;
-    if (!target) return;
-    printHtml(buildInvoiceHtmlForPaper(invoiceRecordToPrintData(target), size, {
-      cancelled: target.status === 'cancelled',
-    }));
+  // Reprint on the chosen paper (58/80mm slip or a full sheet) at the text
+  // size picked in the preview.
+  function printOptions(inv, extra = {}) {
+    return { cancelled: inv.status === 'cancelled', fontPx, ...extra };
+  }
+
+  function handlePrint(inv = selectedInvoice) {
+    if (!inv) return;
+    printHtml(buildInvoiceHtmlForPaper(invoiceRecordToPrintData(inv), paperSize, printOptions(inv)));
   }
 
   function documentName(inv) {
@@ -172,10 +176,7 @@ export default function InvoiceHistory() {
   // sent to the customer).
   function pdfOptions(inv) {
     return {
-      html: buildInvoiceHtmlForPaper(invoiceRecordToPrintData(inv), paperSize, {
-        cancelled: inv.status === 'cancelled',
-        withCopy: false,
-      }),
+      html: buildInvoiceHtmlForPaper(invoiceRecordToPrintData(inv), paperSize, printOptions(inv, { withCopy: false })),
       filename: pdfFileName(docTitles(inv.type)[0], inv.invoiceNumber),
       title: documentName(inv),
     };
@@ -375,7 +376,7 @@ export default function InvoiceHistory() {
                             <Edit2 size={16} />
                           </button>
                         )}
-                        <button className="btn btn-ghost btn-sm" onClick={() => handlePrint(inv)} title="พิมพ์">
+                        <button className="btn btn-ghost btn-sm" onClick={() => viewInvoice(inv)} title="พิมพ์">
                           <Printer size={16} />
                         </button>
                         {inv.status !== 'cancelled' ? (
@@ -424,7 +425,6 @@ export default function InvoiceHistory() {
           footer={
             <>
               <button className="btn btn-outline" onClick={closePreview}>ปิด</button>
-              <PaperSizeSelect value={paperSize} onChange={changePaperSize} size="md" />
               <button className="btn btn-outline" onClick={() => handleShare()} disabled={!!exportBusy} title="แชร์เป็นไฟล์ PDF">
                 <Share2 size={18} /> {exportBusy === 'share' ? 'กำลังเตรียม...' : 'แชร์'}
               </button>
@@ -437,11 +437,15 @@ export default function InvoiceHistory() {
             </>
           }
         >
-          <InvoicePreview
-            data={invoiceRecordToPrintData(selectedInvoice)}
-            paperSize={paperSize}
-            cancelled={selectedInvoice.status === 'cancelled'}
-          />
+          {showPreview && (
+            <PrintPreviewPanel
+              html={buildInvoiceHtmlForPaper(invoiceRecordToPrintData(selectedInvoice), paperSize, printOptions(selectedInvoice))}
+              paperSize={paperSize}
+              onPaperSizeChange={changePaperSize}
+              fontPx={fontPx}
+              onFontPxChange={px => setFontFor(paperSize, px)}
+            />
+          )}
         </Modal>
       )}
     </>

@@ -2,11 +2,11 @@ import { useState, useEffect, useRef } from 'react';
 import Header from '../components/Layout/Header';
 import Modal from '../components/Common/Modal';
 import ThaiDateInput from '../components/Common/ThaiDateInput';
-import PaperSizeSelect from '../components/Common/PaperSizeSelect';
-import CreditNotePrintLayout from '../components/Print/CreditNotePrintLayout';
+import PrintPreviewPanel from '../components/Print/PrintPreviewPanel';
 import { db, getNextCreditNoteNumber, reserveDocumentNumber } from '../db/database';
 import { useApp } from '../context/AppContext';
 import { useDocumentExport } from '../hooks/useDocumentExport';
+import { usePrintFont } from '../hooks/usePrintFont';
 import { formatNumber, formatDateShort, formatDateThai, getToday } from '../utils/helpers';
 import { calculateNoteAmounts, sumNoteAdjustments, toNumber } from '../utils/invoiceCalc';
 import { FULL_PAGE_PAPER_OPTIONS, fullPagePaper, isThermalPaper, printHtml } from '../utils/print';
@@ -42,6 +42,8 @@ export default function CreditNotes() {
 
   // Printing
   const [paperSize, setPaperSize] = useState('A4');
+  const { fontFor, setFontFor } = usePrintFont();
+  const fontPx = fontFor(paperSize);
   const [preview, setPreview] = useState(null);
 
   useEffect(() => { loadData(); }, []);
@@ -225,7 +227,7 @@ export default function CreditNotes() {
   function documentOptions(note) {
     const name = `${noteTitle(note.type)} ${note.noteNumber || ''}`.trim();
     return {
-      html: buildCreditNotePrintHtml({ data: printData(note), paperSize, title: name }),
+      html: buildCreditNotePrintHtml({ data: printData(note), paperSize, fontPx, title: name }),
       filename: pdfFileName(noteTitle(note.type), note.noteNumber),
       title: name,
     };
@@ -315,7 +317,7 @@ export default function CreditNotes() {
                     <td className="text-center">
                       <div style={{ display: 'flex', justifyContent: 'center', gap: '4px' }}>
                         <button className="btn btn-ghost btn-sm" onClick={() => setPreview(n)} title="ดู / PDF"><Eye size={16} /></button>
-                        <button className="btn btn-ghost btn-sm" onClick={() => handlePrint(n)} title="พิมพ์"><Printer size={16} /></button>
+                        <button className="btn btn-ghost btn-sm" onClick={() => setPreview(n)} title="พิมพ์"><Printer size={16} /></button>
                         <button className="btn btn-ghost btn-sm" onClick={() => handleDelete(n)} title="ลบ"><Trash2 size={16} /></button>
                       </div>
                     </td>
@@ -413,7 +415,6 @@ export default function CreditNotes() {
         footer={preview && (
           <>
             <button className="btn btn-outline" onClick={() => setPreview(null)}>ปิด</button>
-            <PaperSizeSelect value={paperSize} onChange={changePaperSize} options={FULL_PAGE_PAPER_OPTIONS} size="md" />
             <button className="btn btn-outline" onClick={() => handleShare(preview)} disabled={!!exportBusy} title="แชร์เป็นไฟล์ PDF">
               <Share2 size={18} /> {exportBusy === 'share' ? 'กำลังเตรียม...' : 'แชร์'}
             </button>
@@ -427,9 +428,14 @@ export default function CreditNotes() {
         )}
       >
         {preview && (
-          <div className="print-preview-stack">
-            <CreditNotePrintLayout data={printData(preview)} paperSize={paperSize} />
-          </div>
+          <PrintPreviewPanel
+            html={documentOptions(preview).html}
+            paperSize={paperSize}
+            onPaperSizeChange={changePaperSize}
+            paperOptions={FULL_PAGE_PAPER_OPTIONS}
+            fontPx={fontPx}
+            onFontPxChange={px => setFontFor(paperSize, px)}
+          />
         )}
       </Modal>
     </>

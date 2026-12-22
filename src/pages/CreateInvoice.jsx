@@ -8,12 +8,13 @@ import CustomerPicker from '../components/Invoice/CustomerPicker';
 import LineItemsCard from '../components/Invoice/LineItemsCard';
 import InvoiceSummary from '../components/Invoice/InvoiceSummary';
 import PaymentCard from '../components/Invoice/PaymentCard';
-import InvoicePreview from '../components/Print/InvoicePreview';
+import PrintPreviewPanel from '../components/Print/PrintPreviewPanel';
 import { docTitles } from '../components/Print/InvoicePrintLayout';
 import { db, getNextInvoiceNumber, getNextCustomerCode, updateStock, reserveDocumentNumber } from '../db/database';
 import { useApp } from '../context/AppContext';
 import { useLineItems } from '../hooks/useLineItems';
 import { useDocumentExport } from '../hooks/useDocumentExport';
+import { usePrintFont } from '../hooks/usePrintFont';
 import { formatNumber, formatDateThai, getToday, isValidThaiTaxId } from '../utils/helpers';
 import { calculateInvoiceTotals, documentItems, findItemProblem, itemProblemMessage, toNumber } from '../utils/invoiceCalc';
 import { printHtml } from '../utils/print';
@@ -68,6 +69,8 @@ export default function CreateInvoice() {
   // Preview & paper size (remembered across sessions)
   const [showPreview, setShowPreview] = useState(false);
   const [paperSize, setPaperSize] = useState('A4');
+  const { fontFor, setFontFor } = usePrintFont();
+  const fontPx = fontFor(paperSize);
 
   // Payment
   const [preparedBy, setPreparedBy] = useState('');
@@ -482,11 +485,12 @@ export default function CreateInvoice() {
   const [docTitle] = docTitles(docType);
   const documentName = `${docTitle} ${invoiceNumber}`.trim();
 
-  // Print on the chosen paper: 58/80mm slip or a full sheet layout,
-  // paginated by measured height so nothing runs off the page.
+  // Print on the chosen paper: 58/80mm slip or a full sheet layout at the
+  // text size picked in the preview, paginated by measured height so
+  // nothing runs off the page.
   function doPrint(size = paperSize) {
     if (!checkItems()) return;
-    printHtml(buildInvoiceHtmlForPaper(invoicePrintData, size));
+    printHtml(buildInvoiceHtmlForPaper(invoicePrintData, size, { fontPx: fontFor(size) }));
   }
 
   // Save straight to a PDF file (no print dialog). Tax invoices get the
@@ -494,7 +498,7 @@ export default function CreateInvoice() {
   function handlePdf() {
     if (!checkItems()) return;
     exportPdf({
-      html: buildInvoiceHtmlForPaper(invoicePrintData, paperSize, { withCopy: false }),
+      html: buildInvoiceHtmlForPaper(invoicePrintData, paperSize, { withCopy: false, fontPx }),
       filename: pdfFileName(docTitle, invoiceNumber),
       title: documentName,
     });
@@ -520,7 +524,7 @@ export default function CreateInvoice() {
   function handleShare() {
     if (!checkItems()) return;
     shareDocument({
-      html: buildInvoiceHtmlForPaper(invoicePrintData, paperSize, { withCopy: false }),
+      html: buildInvoiceHtmlForPaper(invoicePrintData, paperSize, { withCopy: false, fontPx }),
       filename: pdfFileName(docTitle, invoiceNumber),
       title: documentName,
       text: `${documentName} ยอด ${formatNumber(totals.payable)} บาท`,
@@ -548,7 +552,7 @@ export default function CreateInvoice() {
             <button className="btn btn-outline btn-sm" onClick={() => setShowPreview(true)} disabled={!formReady}>
               <Eye size={16} /> ดูตัวอย่าง
             </button>
-            <button className="btn btn-outline btn-sm" onClick={() => doPrint()} title="พิมพ์ตามขนาดที่เลือก" disabled={!formReady}>
+            <button className="btn btn-outline btn-sm" onClick={() => setShowPreview(true)} title="พิมพ์ตามขนาดที่เลือก" disabled={!formReady}>
               <Printer size={16} /> พิมพ์
             </button>
             <button className="btn btn-outline btn-sm" onClick={handlePdf} title="บันทึกเป็นไฟล์ PDF" disabled={!formReady || !!exportBusy}>
@@ -625,7 +629,6 @@ export default function CreateInvoice() {
         footer={
           <>
             <button className="btn btn-outline" onClick={() => setShowPreview(false)}>ปิด</button>
-            <PaperSizeSelect value={paperSize} onChange={changePaperSize} size="md" />
             <button className="btn btn-outline" onClick={handlePdf} disabled={!!exportBusy} title="บันทึกเป็นไฟล์ PDF">
               <FileDown size={18} /> {exportBusy === 'pdf' ? 'กำลังสร้าง PDF...' : 'บันทึก PDF'}
             </button>
@@ -635,7 +638,15 @@ export default function CreateInvoice() {
           </>
         }
       >
-        <InvoicePreview data={invoicePrintData} paperSize={paperSize} />
+        {showPreview && (
+          <PrintPreviewPanel
+            html={buildInvoiceHtmlForPaper(invoicePrintData, paperSize, { fontPx })}
+            paperSize={paperSize}
+            onPaperSizeChange={changePaperSize}
+            fontPx={fontPx}
+            onFontPxChange={px => setFontFor(paperSize, px)}
+          />
+        )}
       </Modal>
     </>
   );
