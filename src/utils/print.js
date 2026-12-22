@@ -75,16 +75,68 @@ function layoutMode(size) {
   return 'regular';
 }
 
-export function getInvoiceLayoutMetrics(size) {
+// The text size of the items can be picked before printing (px). The rest
+// of the sheet (headings, details, totals, padding and the number columns)
+// scales with it: a smaller size fits more rows on a sheet, a larger one is
+// easier to read, and nothing runs off the paper either way. The largest
+// size per paper is the one where a normal bill still prints at full size:
+// beyond it the header, or the totals with the QR code, no longer fit on a
+// sheet and the page would have to be shrunk (on A4/Letter, the item table's
+// headings would also break in the middle of a word above 19px).
+export const PRINT_FONT_STEP = 0.5;
+const PRINT_FONT_RANGE = {
+  regular: { min: 9, max: 19 },
+  narrow: { min: 9, max: 15 },
+  compact: { min: 9, max: 16 },
+  dotMatrix: { min: 9, max: 24 },
+};
+
+export function defaultPrintFontPx(size) {
+  return TYPE_SIZES[layoutMode(size)].fontPx;
+}
+
+export function printFontRange(size) {
+  return PRINT_FONT_RANGE[layoutMode(size)];
+}
+
+// A usable item text size for `size`: the paper's default when unset or not
+// a number, otherwise rounded to the step and kept within the paper's range.
+export function clampPrintFontPx(px, size) {
+  const n = Number(px);
+  if (px == null || px === '' || !Number.isFinite(n)) return defaultPrintFontPx(size);
+  const { min, max } = printFontRange(size);
+  const stepped = Math.round(n / PRINT_FONT_STEP) * PRINT_FONT_STEP;
+  return Math.min(max, Math.max(min, stepped));
+}
+
+export function getInvoiceLayoutMetrics(size, fontPx) {
   const compact = size === '9x5.5';
   const dotMatrix = isDotMatrixPaper(size);
   const narrow = isNarrowPaper(size);
   const tight = compact || dotMatrix || narrow;
   const mode = layoutMode(size);
-  const pick = (c, d, n, r) => ({ compact: c, dotMatrix: d, narrow: n, regular: r })[mode];
+  const base = TYPE_SIZES[mode];
+  const font = clampPrintFontPx(fontPx, size);
+  const scale = font / base.fontPx;
+  // Scaled to the chosen text size, to the nearest half pixel.
+  const s = n => Math.max(0.5, Math.round(n * scale * 2) / 2);
+  const pick = (c, d, n, r) => s(({ compact: c, dotMatrix: d, narrow: n, regular: r })[mode]);
+  const cfg = getPaperConfig(size);
+  const contentW = mmToPx(cfg.widthMm - cfg.marginMm * 2);
   return {
-    compact, dotMatrix, narrow, tight,
-    ...TYPE_SIZES[mode],
+    compact, dotMatrix, narrow, tight, scale,
+    fontPx: font,
+    lineHeight: base.lineHeight,
+    fontWeight: base.fontWeight,
+    smallPx: s(base.smallPx),
+    tinyPx: s(base.tinyPx),
+    payPx: s(base.payPx),
+    titlePx: s(base.titlePx),
+    companyPx: s(base.companyPx),
+    totalPx: s(base.totalPx),
+    // The logo and the QR code are not text: they keep their size.
+    logoPx: base.logoPx,
+    qrPx: base.qrPx,
     cellPadY: pick(2, 4, 4, 5),
     cellPadX: pick(5, 6, 4, 8),
     sectionGapPx: pick(4, 8, 6, 10),
@@ -94,28 +146,45 @@ export function getInvoiceLayoutMetrics(size) {
     footerGapPx: pick(4, 8, 6, 10),
     signSpacePx: pick(18, 28, 30, 30),
     signMarginPx: pick(6, 12, 18, 18),
-    columnGapPx: tight ? 12 : 20,
+    columnGapPx: s(tight ? 12 : 20),
+    // Narrowest the notes/payment part of the summary may get before the
+    // totals move under it.
+    summaryLeftMinPx: pick(200, 240, 160, 170),
     // Totals column: room for "จำนวนเงินรวมทั้งสิ้น" and an 8-digit amount
-    // side by side at totalPx. On narrow paper it is a share of the width.
-    totalsPx: pick(290, 340, 0, 300),
+    // side by side at totalPx, but never more than 60% of the sheet (with
+    // very large text the label wraps instead). On narrow paper it is a
+    // share of the width.
+    totalsPx: narrow ? 0 : Math.min(pick(290, 340, 0, 300), Math.round(contentW * 0.6)),
   };
 }
 
-// Column widths (percent of the table). Description takes what's left.
-// The 9x11" form prints the largest text, so its number columns are wider:
-// "1,234,567.50", "123,456.75" and the heading "ราคาต่อหน่วย" stay on one line.
+// Column widths (percent of the table) at the paper's default text size; the
+// description takes what's left. The number columns grow and shrink with the
+// chosen text size, so "1,234,567.50", "123,456.75" and the heading
+// "ราคาต่อหน่วย" stay on one line, while the description keeps at least a
+// quarter of the table.
 const COLUMN_SETS = {
-  regular: { no: 7, qty: 8, unit: 8, price: 13, discount: 11, total: 15 },
+  regular: { no: 7, qty: 8, unit: 8, price: 14, discount: 11, total: 15 },
   compact: { no: 7, qty: 8, unit: 8, price: 13, discount: 10, total: 15 },
   narrow: { no: 6, qty: 9, unit: 9, price: 16, discount: 12, total: 18 },
-  dotMatrix: { no: 7, qty: 8, unit: 9, price: 14, discount: 11, total: 16 },
+  dotMatrix: { no: 7, qty: 8, unit: 9, price: 15, discount: 11, total: 16 },
 };
+const COLUMN_KEYS = ['no', 'qty', 'unit', 'price', 'discount', 'total'];
+const MIN_DESCRIPTION_PCT = 25;
+const pct = n => Math.round(n * 100) / 100;
+const pctDown = n => Math.floor(n * 100 + 1e-9) / 100;
 
-export function getInvoiceColumns(size, { showDiscount = true } = {}) {
-  const cols = { ...COLUMN_SETS[layoutMode(size)] };
-  if (!showDiscount) cols.discount = 0;
-  const used = cols.no + cols.qty + cols.unit + cols.price + cols.discount + cols.total;
-  return { ...cols, description: 100 - used };
+export function getInvoiceColumns(size, { showDiscount = true, fontPx } = {}) {
+  const mode = layoutMode(size);
+  const base = { ...COLUMN_SETS[mode] };
+  if (!showDiscount) base.discount = 0;
+  const scale = clampPrintFontPx(fontPx, size) / TYPE_SIZES[mode].fontPx;
+  const wanted = COLUMN_KEYS.reduce((sum, k) => sum + base[k], 0) * scale;
+  const fit = Math.min(scale, scale * (100 - MIN_DESCRIPTION_PCT) / wanted);
+  const cols = {};
+  COLUMN_KEYS.forEach(k => { cols[k] = pctDown(base[k] * fit); });
+  const used = COLUMN_KEYS.reduce((sum, k) => sum + cols[k], 0);
+  return { ...cols, description: pct(100 - used) };
 }
 
 // Thai above/below vowels and tone marks take no horizontal space.
@@ -141,9 +210,9 @@ export function estimateLines(text, widthPx, fontPx) {
 // Estimated vertical space (px) of the parts of a printed invoice page.
 // Mirrors the blocks in components/Print/PrintParts.jsx; used for the
 // on-screen preview only (printing measures the real heights).
-export function estimateInvoiceBlocks(data = {}, size = 'A4') {
+export function estimateInvoiceBlocks(data = {}, size = 'A4', { fontPx } = {}) {
   const cfg = getPaperConfig(size);
-  const m = getInvoiceLayoutMetrics(size);
+  const m = getInvoiceLayoutMetrics(size, fontPx);
   const contentW = mmToPx(cfg.widthMm - cfg.marginMm * 2);
   const contentH = mmToPx(cfg.heightMm - cfg.marginMm * 2);
   const line = px => px * m.lineHeight;
@@ -153,7 +222,7 @@ export function estimateInvoiceBlocks(data = {}, size = 'A4') {
   const bank = data.bank || {};
 
   // Header: company letterhead (left) | title + number/date/page (right).
-  const rightW = Math.min(contentW * 0.45, 260);
+  const rightW = Math.min(contentW * 0.45, 260 * m.scale);
   const leftW = contentW - rightW - m.columnGapPx - (company.logo ? m.logoPx * 2 + 10 : 0);
   const phones = [company.phone, company.mobile].filter(Boolean).join(', ');
   const contact = [phones, company.email, company.website].filter(Boolean).join(' · ');
@@ -178,7 +247,11 @@ export function estimateInvoiceBlocks(data = {}, size = 'A4') {
   const qr = data.paymentMethod === 'transfer' && bank.promptPayId;
   const qrH = qr ? m.qrPx + line(m.smallPx) + line(m.tinyPx) : 0;
   const totalsW = m.narrow ? contentW * 0.56 : m.totalsPx;
-  const leftW2 = Math.max(80, contentW - totalsW - m.columnGapPx - (qr && !m.narrow ? m.qrPx + m.columnGapPx : 0));
+  const qrW = qr && !m.narrow ? m.qrPx + m.columnGapPx : 0;
+  const besideTotals = contentW - totalsW - m.columnGapPx - qrW;
+  // Too narrow beside the totals → the totals go under the notes/payment.
+  const stacked = besideTotals < m.summaryLeftMinPx;
+  const leftW2 = Math.max(80, stacked ? contentW - qrW : besideTotals);
   const payLines = data.paymentMethod === 'transfer' && bank.bankName ? 2 : data.paymentMethod ? 1 : 0;
   const leftH = lines(data.notes && `หมายเหตุ: ${data.notes}`, leftW2, m.smallPx)
     + payLines * line(m.payPx) * 1.5
@@ -190,7 +263,8 @@ export function estimateInvoiceBlocks(data = {}, size = 'A4') {
   const totalsH = plainRows * (line(m.fontPx) + m.summaryPadPx * 2 + 1)
     + totalRows * (line(m.totalPx) + m.summaryPadPx * 2 + 4)
     + line(m.smallPx) * 1.5;
-  const summaryH = Math.max(leftH, qr && !m.narrow ? qrH : 0, totalsH);
+  const leftBandH = Math.max(leftH, qr && !m.narrow ? qrH : 0);
+  const summaryH = stacked ? leftBandH + m.columnGapPx + totalsH : Math.max(leftBandH, totalsH);
   const signaturesH = m.signMarginPx + m.signSpacePx + line(m.smallPx) + 4;
   const footer = m.footerGapPx + summaryH + signaturesH;
   const continued = line(m.smallPx) + 4;
@@ -198,11 +272,11 @@ export function estimateInvoiceBlocks(data = {}, size = 'A4') {
   return { contentW, contentH, top, footer, continued };
 }
 
-export function estimateItemRowPx(item, size = 'A4', { showDiscount = true } = {}) {
+export function estimateItemRowPx(item, size = 'A4', { showDiscount = true, fontPx } = {}) {
   const cfg = getPaperConfig(size);
-  const m = getInvoiceLayoutMetrics(size);
+  const m = getInvoiceLayoutMetrics(size, fontPx);
   const contentW = mmToPx(cfg.widthMm - cfg.marginMm * 2);
-  const cols = getInvoiceColumns(size, { showDiscount });
+  const cols = getInvoiceColumns(size, { showDiscount, fontPx });
   const descW = contentW * (cols.description / 100) - m.cellPadX * 2;
   const unitW = contentW * (cols.unit / 100) - m.cellPadX * 2;
   const lines = Math.max(
@@ -219,16 +293,16 @@ export function invoiceHasDiscount(items = []) {
 // Split line items into printed pages by *estimated height* instead of a
 // fixed count: long descriptions take more room, and the last page must
 // also hold the totals, payment info, QR code and signatures.
-export function paginateInvoiceItems(items = [], size = 'A4', data = {}) {
+export function paginateInvoiceItems(items = [], size = 'A4', data = {}, { fontPx } = {}) {
   const list = Array.isArray(items) ? items : [];
   if (!list.length) return [[]];
   const showDiscount = invoiceHasDiscount(list);
-  const blocks = estimateInvoiceBlocks(data, size);
+  const blocks = estimateInvoiceBlocks(data, size, { fontPx });
   // 4% headroom absorbs font-metric differences between machines.
   const body = blocks.contentH * 0.96 - blocks.top;
   const midCap = Math.max(40, body - blocks.continued);
   const lastCap = Math.max(40, body - blocks.footer);
-  const heights = list.map(item => estimateItemRowPx(item, size, { showDiscount }));
+  const heights = list.map(item => estimateItemRowPx(item, size, { showDiscount, fontPx }));
 
   const pages = [];
   let current = [];

@@ -26,7 +26,7 @@ export function docTitles(docType) {
 // autoPaginatePrintPages() splits it using the real measured heights inside
 // the print document, so a page can never overflow its sheet.
 export default function InvoicePrintLayout({
-  data, paperSize = 'A4', copy = false, cancelled = false, autoPaginate = false,
+  data, paperSize = 'A4', fontPx, copy = false, cancelled = false, autoPaginate = false,
 }) {
   const {
     invoiceNumber, invoiceDate, docType,
@@ -37,11 +37,11 @@ export default function InvoicePrintLayout({
   } = data;
   const company = data.company || {};
   const bank = data.bank || {};
-  const theme = getPrintTheme(paperSize);
+  const theme = getPrintTheme(paperSize, fontPx);
   const [docTitle] = docTitles(docType);
   const payAmount = whtEnabled ? netPayable : grandTotal;
   const showDiscount = invoiceHasDiscount(items);
-  const pages = autoPaginate ? [items] : paginateInvoiceItems(items, paperSize, data);
+  const pages = autoPaginate ? [items] : paginateInvoiceItems(items, paperSize, data, { fontPx });
   const isTax = docType === 'tax_invoice';
 
   const rows = [

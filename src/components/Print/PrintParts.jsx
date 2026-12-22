@@ -112,7 +112,7 @@ export function PartyBlock({ theme, label = 'ลูกค้า:', party = {} })
 }
 
 export function ItemsTable({ theme, items = [], offset = 0, showDiscount = true }) {
-  const cols = getInvoiceColumns(theme.paperSize, { showDiscount });
+  const cols = getInvoiceColumns(theme.paperSize, { showDiscount, fontPx: theme.fontPx });
   const { th, td, num, narrow } = theme;
   return (
     <table data-print-section="items" style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed', margin: `${theme.tableMarginPx}px 0` }}>
@@ -164,17 +164,18 @@ export function Continued({ theme, nextPage }) {
 
 // Last-page summary in one band: notes + payment details (left), the
 // PromptPay QR, and the totals (right). On narrow paper the QR goes under the
-// payment details. `rows`: [{ label, value, total }] — `total` rows are the
-// bold, ruled ones.
+// payment details. With large text, when the left part would get too narrow,
+// the totals move under it (right-aligned) instead of squeezing it.
+// `rows`: [{ label, value, total }] — `total` rows are the bold, ruled ones.
 export function SummaryBlock({ theme, children, qr, rows = [], words }) {
   return (
-    <div data-print-section="summary" style={{ display: 'flex', alignItems: 'flex-start', gap: theme.columnGap, marginTop: theme.footerGap, breakInside: 'avoid' }}>
-      <div style={{ flex: '1 1 0', minWidth: 0, ...wrap }}>
+    <div data-print-section="summary" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: theme.columnGap, marginTop: theme.footerGap, breakInside: 'avoid' }}>
+      <div style={{ flex: `1 1 ${theme.summaryLeftMinPx}px`, minWidth: 0, ...wrap }}>
         {children}
         {theme.narrow && qr}
       </div>
       {!theme.narrow && qr}
-      <div style={{ width: theme.totalsWidth, flexShrink: 0 }}>
+      <div style={{ width: theme.totalsWidth, flexShrink: 0, marginLeft: 'auto' }}>
         {rows.filter(Boolean).map(r => (r.total ? (
           <div key={r.label} style={{ ...theme.row, borderBottom: 'none', padding: `${theme.summaryPadPx + 2}px 0`, borderTop: `2px solid ${theme.borderStrong}`, fontWeight: 800, fontSize: theme.totalFont }}>
             <span style={{ minWidth: 0 }}>{r.label}</span>

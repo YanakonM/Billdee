@@ -10,16 +10,16 @@ import {
 // letterhead, customer block, paginated item table, totals, bank details and a
 // PromptPay QR *without* a fixed amount (the customer decides when/how much
 // to pay, e.g. a deposit, after accepting the quote).
-export default function QuotationPrintLayout({ data, paperSize = 'A4', autoPaginate = false }) {
+export default function QuotationPrintLayout({ data, paperSize = 'A4', fontPx, autoPaginate = false }) {
   const {
     quotationNumber, date, validUntil, customer, items = [],
     subtotal, billDiscount = 0, grandTotal, notes, preparedBy,
   } = data;
   const company = data.company || {};
   const bank = data.bank || {};
-  const theme = getPrintTheme(paperSize);
+  const theme = getPrintTheme(paperSize, fontPx);
   const showDiscount = invoiceHasDiscount(items);
-  const pages = autoPaginate ? [items] : paginateInvoiceItems(items, paperSize, { ...data, paymentMethod: bank.promptPayId ? 'transfer' : '', bank });
+  const pages = autoPaginate ? [items] : paginateInvoiceItems(items, paperSize, { ...data, paymentMethod: bank.promptPayId ? 'transfer' : '', bank }, { fontPx });
   const hasBank = !!(bank.bankName || bank.promptPayId);
 
   const rows = [

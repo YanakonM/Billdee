@@ -1382,27 +1382,58 @@ input, select, textarea { font-family: inherit; }
   }
 }
 
-/* Print preview (modal): one card per printed sheet, long text wraps. */
-.print-preview-stack {
+/* Print preview (modal): paper size and text size on top, then the sheets
+   exactly as they will print (rendered in an iframe, see PrintPreviewPanel). */
+.print-preview-panel {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
-.print-preview-stack .invoice-paper,
-.invoice-paper td,
-.invoice-paper th {
-  overflow-wrap: anywhere;
+.print-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
 }
 
-/* 58/80mm receipt preview: the slip itself, centred, on a paper-like card. */
-.thermal-preview {
-  align-self: center;
-  background: white;
+.print-font-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.print-font-label {
+  font-weight: 600;
+  color: var(--color-gray-700);
+}
+
+.print-font-value {
+  min-width: 56px;
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.print-toolbar-note,
+.print-sheet-count {
+  color: var(--color-gray-600);
+  font-size: 14px;
+}
+
+.print-sheet-count {
+  margin-left: auto;
+  font-weight: 600;
+}
+
+.print-preview-frame {
+  display: block;
+  width: 100%;
+  /* The rest of the window (title, toolbar, buttons) takes about 270px. */
+  height: max(360px, calc(90vh - 270px));
   border: 1px solid var(--color-gray-200);
-  box-shadow: var(--shadow-lg);
-  max-width: 100%;
-  overflow-x: auto;
+  border-radius: var(--radius-md, 8px);
+  background: #e5e7eb;
 }
 
 /* Form locked while its data loads (prevents typing into a form that is

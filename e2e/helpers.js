@@ -112,12 +112,16 @@ export async function downloadPdf(page, button, label = '') {
 export const ptToMm = pt => Math.round((pt * 25.4 / 72) * 10) / 10;
 
 /** Wait for the newest print iframe to be laid out (sheets split by
- *  autoPaginatePrintPages, or a receipt slip) and return that frame. */
+ *  autoPaginatePrintPages, or a receipt slip) and return that frame. The
+ *  preview shown in the print window is skipped: only the document sent to
+ *  the printer counts. */
 export async function waitForPrintFrame(page) {
   let frame;
   await expect.poll(async () => {
     const frames = page.frames().filter(f => f !== page.mainFrame()).reverse();
     for (const f of frames) {
+      const el = await f.frameElement().catch(() => null);
+      if (!el || (await el.getAttribute('data-print-preview')) !== null) continue;
       const n = await f.evaluate(() => (document.querySelector('[data-autopaginate]')
         ? -1
         : document.querySelectorAll('.print-page, [data-receipt-root]').length)).catch(() => -1);
@@ -152,4 +156,9 @@ export async function measureSheets(frame) {
       text: p.innerText,
     };
   }));
+}
+
+/** The sheets shown in the open print window (the preview iframe). */
+export function printPreview(page) {
+  return page.frameLocator('.modal iframe[data-print-preview]');
 }

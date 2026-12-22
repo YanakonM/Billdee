@@ -147,11 +147,12 @@ function sheetDocument({ paperSize, body, title }) {
 
 // Tax invoices get an original + copy set, except on multi-part dot-matrix
 // paper which already provides the copy layer. `withCopy: false` gives the
-// original only (used for the PDF sent to the customer).
-export function buildInvoicePrintHtml({ data, paperSize = 'A4', cancelled = false, title, withCopy = true }) {
+// original only (used for the PDF sent to the customer). `fontPx`: the item
+// text size picked before printing (the paper's default when left out).
+export function buildInvoicePrintHtml({ data, paperSize = 'A4', fontPx, cancelled = false, title, withCopy = true }) {
   const size = fullPagePaper(paperSize);
   const render = copy => renderToStaticMarkup(
-    <InvoicePrintLayout data={data} paperSize={size} copy={copy} cancelled={cancelled} autoPaginate />,
+    <InvoicePrintLayout data={data} paperSize={size} fontPx={fontPx} copy={copy} cancelled={cancelled} autoPaginate />,
   );
   const addCopy = withCopy && data.docType === 'tax_invoice' && !isDotMatrixPaper(size);
   const body = addCopy ? render(false) + render(true) : render(false);
@@ -170,23 +171,24 @@ export function buildThermalReceiptHtml({ data, widthMm = 80, cancelled = false,
   return documentHtml({ title: title ?? data.invoiceNumber, css, body });
 }
 
-// Invoice/receipt for whichever paper the user picked.
-export function buildInvoiceHtmlForPaper(data, paperSize = 'A4', { cancelled = false, withCopy = true } = {}) {
+// Invoice/receipt for whichever paper the user picked. The slip printers
+// (58/80mm) keep their own fixed text sizes, so `fontPx` applies to sheets.
+export function buildInvoiceHtmlForPaper(data, paperSize = 'A4', { cancelled = false, withCopy = true, fontPx } = {}) {
   if (isThermalPaper(paperSize)) {
     return buildThermalReceiptHtml({ data, widthMm: paperSize === '58mm' ? 58 : 80, cancelled });
   }
-  return buildInvoicePrintHtml({ data, paperSize, cancelled, withCopy });
+  return buildInvoicePrintHtml({ data, paperSize, fontPx, cancelled, withCopy });
 }
 
-export function buildQuotationPrintHtml({ data, paperSize = 'A4', title }) {
+export function buildQuotationPrintHtml({ data, paperSize = 'A4', fontPx, title }) {
   const size = fullPagePaper(paperSize);
-  const body = renderToStaticMarkup(<QuotationPrintLayout data={data} paperSize={size} autoPaginate />);
+  const body = renderToStaticMarkup(<QuotationPrintLayout data={data} paperSize={size} fontPx={fontPx} autoPaginate />);
   return sheetDocument({ paperSize: size, body, title: title ?? data.quotationNumber });
 }
 
-export function buildCreditNotePrintHtml({ data, paperSize = 'A4', title }) {
+export function buildCreditNotePrintHtml({ data, paperSize = 'A4', fontPx, title }) {
   const size = fullPagePaper(paperSize);
-  const body = renderToStaticMarkup(<CreditNotePrintLayout data={data} paperSize={size} />);
+  const body = renderToStaticMarkup(<CreditNotePrintLayout data={data} paperSize={size} fontPx={fontPx} />);
   return sheetDocument({ paperSize: size, body, title: title ?? data.noteNumber });
 }
 

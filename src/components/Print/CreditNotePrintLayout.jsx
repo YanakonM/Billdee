@@ -6,7 +6,7 @@ import { PrintPage, DocHeader, PartyBlock, Signatures } from './PrintParts';
 // Revenue Code s.86/9–86/10 asks for: both parties, the referenced document,
 // the original amount, the corrected amount, the difference and its VAT, and
 // the reason.
-export default function CreditNotePrintLayout({ data, paperSize = 'A4' }) {
+export default function CreditNotePrintLayout({ data, paperSize = 'A4', fontPx }) {
   const {
     type, noteNumber, date, refInvoiceNumber, refInvoiceDate, customer,
     reason, originalAmount = 0, priorAdjustment = 0, amountBefore,
@@ -14,11 +14,11 @@ export default function CreditNotePrintLayout({ data, paperSize = 'A4' }) {
     newAmount = 0, preparedBy,
   } = data;
   const company = data.company || {};
-  const theme = getPrintTheme(paperSize);
+  const theme = getPrintTheme(paperSize, fontPx);
   const isCredit = type !== 'debit';
   const sign = isCredit ? '-' : '+';
   const verb = isCredit ? 'ลด' : 'เพิ่ม';
-  const td = { ...theme.td, padding: theme.tight ? '3px 6px' : '6px 10px' };
+  const td = { ...theme.td, padding: theme.tight ? `${theme.px(3)} ${theme.px(6)}` : `${theme.px(6)} ${theme.px(10)}` };
   const amountCell = { ...td, textAlign: 'right', fontFamily: 'Inter, sans-serif', whiteSpace: 'nowrap', width: '32%' };
   const strongRow = { fontWeight: 700 };
   const before = amountBefore ?? (originalAmount + priorAdjustment);
@@ -48,7 +48,7 @@ export default function CreditNotePrintLayout({ data, paperSize = 'A4' }) {
       />
       <PartyBlock theme={theme} party={customer || {}} />
 
-      <div data-print-section="reason" style={{ margin: `${theme.sectionGap} 0`, padding: theme.tight ? '4px 8px' : '8px 12px', border: `1px solid ${theme.borderLight}`, whiteSpace: 'pre-wrap', ...wrap }}>
+      <div data-print-section="reason" style={{ margin: `${theme.sectionGap} 0`, padding: theme.tight ? `${theme.px(4)} ${theme.px(8)}` : `${theme.px(8)} ${theme.px(12)}`, border: `1px solid ${theme.borderLight}`, whiteSpace: 'pre-wrap', ...wrap }}>
         <strong>เหตุผลที่{verb}หนี้:</strong> {reason || '-'}
       </div>
 

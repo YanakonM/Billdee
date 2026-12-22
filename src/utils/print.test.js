@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PRINT_ITEMS_PER_PAGE, paginatePrintItems, paginateInvoiceItems,
   estimateLines, visualLength, getInvoiceColumns, estimateItemRowPx, getInvoiceLayoutMetrics,
+  clampPrintFontPx, defaultPrintFontPx, printFontRange,
 } from './print.js';
 
 const item = (description, extra = {}) => ({ description, quantity: 1, unit: 'ชิ้น', unitPrice: 10, discount: 0, total: 10, ...extra });
@@ -51,16 +52,69 @@ describe('text measurement helpers', () => {
 
   it('column widths add up to 100% and drop the discount column when unused', () => {
     for (const size of ['A4', 'A5', 'Letter', '9x5.5', '9x11', '80mm']) {
-      for (const showDiscount of [true, false]) {
-        const c = getInvoiceColumns(size, { showDiscount });
-        expect(c.no + c.description + c.qty + c.unit + c.price + c.discount + c.total).toBe(100);
-        if (!showDiscount) expect(c.discount).toBe(0);
+      const { min, max } = printFontRange(size);
+      for (const fontPx of [undefined, min, max]) {
+        for (const showDiscount of [true, false]) {
+          const c = getInvoiceColumns(size, { showDiscount, fontPx });
+          expect(c.no + c.description + c.qty + c.unit + c.price + c.discount + c.total).toBeCloseTo(100, 6);
+          expect(c.description).toBeGreaterThanOrEqual(25);
+          if (!showDiscount) expect(c.discount).toBe(0);
+        }
       }
     }
   });
 
+  it('number columns grow with the text size and the description gets the rest', () => {
+    const small = getInvoiceColumns('A4', { fontPx: 10 });
+    const normal = getInvoiceColumns('A4');
+    const large = getInvoiceColumns('A4', { fontPx: 18 });
+    expect(small.total).toBeLessThan(normal.total);
+    expect(large.total).toBeGreaterThan(normal.total);
+    expect(small.description).toBeGreaterThan(normal.description);
+    expect(large.description).toBeLessThan(normal.description);
+    expect(getInvoiceColumns('A4', { fontPx: 13 })).toEqual(normal);
+  });
+
   it('a long description makes a taller row', () => {
     expect(estimateItemRowPx(item('ก'.repeat(300)), 'A4')).toBeGreaterThan(estimateItemRowPx(item('สั้น'), 'A4') * 3);
+  });
+});
+
+describe('text size picked before printing', () => {
+  it('defaults to the paper size, rounds to half pixels and stays within the paper range', () => {
+    expect(defaultPrintFontPx('A4')).toBe(13);
+    expect(defaultPrintFontPx('9x11')).toBe(17);
+    expect(clampPrintFontPx(undefined, 'A4')).toBe(13);
+    expect(clampPrintFontPx('', 'A5')).toBe(12);
+    expect(clampPrintFontPx('abc', '9x11')).toBe(17);
+    expect(clampPrintFontPx('12.3', 'A4')).toBe(12.5);
+    expect(clampPrintFontPx(1, 'A4')).toBe(printFontRange('A4').min);
+    expect(clampPrintFontPx(100, 'A4')).toBe(19);
+    expect(clampPrintFontPx(100, 'A5')).toBe(15);
+    expect(clampPrintFontPx(100, '9x5.5')).toBe(16);
+    expect(clampPrintFontPx(100, '9x11')).toBe(24);
+  });
+
+  it('scales headings, details, totals and spacing with the item text', () => {
+    const normal = getInvoiceLayoutMetrics('A4');
+    expect(getInvoiceLayoutMetrics('A4', 13)).toEqual(normal);
+    const small = getInvoiceLayoutMetrics('A4', 11.5);
+    expect(small.fontPx).toBe(11.5);
+    for (const key of ['smallPx', 'titlePx', 'companyPx', 'totalPx', 'cellPadY', 'cellPadX', 'sectionGapPx', 'signSpacePx']) {
+      expect(small[key]).toBeLessThan(normal[key]);
+    }
+    const large = getInvoiceLayoutMetrics('9x11', 22);
+    expect(large.titlePx).toBeGreaterThan(getInvoiceLayoutMetrics('9x11').titlePx);
+    // The QR code and the logo are not text.
+    expect(large.qrPx).toBe(getInvoiceLayoutMetrics('9x11').qrPx);
+  });
+
+  it('a smaller size fits more rows on a sheet', () => {
+    const items = Array.from({ length: 25 }, (_, i) => item(`สินค้า ${i}`));
+    expect(paginateInvoiceItems(items, 'A4')).toHaveLength(2);
+    expect(paginateInvoiceItems(items, 'A4', {}, { fontPx: 12 })).toHaveLength(1);
+    const many = Array.from({ length: 40 }, (_, i) => item(`สินค้า ${i}`));
+    expect(paginateInvoiceItems(many, '9x11', {}, { fontPx: 24 }).length).toBeGreaterThan(paginateInvoiceItems(many, '9x11').length);
   });
 });
 

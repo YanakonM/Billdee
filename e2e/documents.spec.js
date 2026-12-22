@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import {
   openApp, goTo, fillManualItem, expectToast, useDownloadFallback,
-  downloadPdf, ptToMm, waitForPrintFrame, measureSheets,
+  downloadPdf, ptToMm, waitForPrintFrame, measureSheets, printPreview,
 } from './helpers.js';
 
 const LONG_NAME = 'ปูนซีเมนต์ปอร์ตแลนด์ประเภทหนึ่งสำหรับงานโครงสร้างคอนกรีตเสริมเหล็กขนาดบรรจุห้าสิบกิโลกรัม SKU-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -35,10 +35,12 @@ test.describe('บันทึก PDF / ใบเสร็จความร้�
 
     // Preview shows the slip, not an A4 sheet.
     await page.getByRole('button', { name: 'ดูตัวอย่าง' }).click();
-    await expect(page.locator('.modal [data-receipt-root]')).toBeVisible();
+    await expect(printPreview(page).locator('[data-receipt-root]')).toBeVisible();
     await page.locator('.modal').getByRole('button', { name: 'ปิด' }).click();
 
+    // "Print" opens the same window first; its print button prints.
     await page.getByTitle('พิมพ์ตามขนาดที่เลือก').click();
+    await page.locator('.modal').getByRole('button', { name: 'พิมพ์ (80mm)' }).click();
     const frame = await waitForPrintFrame(page);
     const slip = await frame.evaluate(() => {
       const root = document.querySelector('[data-receipt-root]');
@@ -59,6 +61,7 @@ test.describe('บันทึก PDF / ใบเสร็จความร้�
     expect(slip.text).toContain('1,234,567.89');
     expect(slip.text).toContain('2,469,135.78');
 
+    await page.locator('.modal').getByRole('button', { name: 'ปิด' }).click();
     const pdf = await downloadPdf(page, page.getByTitle('บันทึกเป็นไฟล์ PDF'), 'thermal-80');
     expect(pdf.pages).toBe(1);
     expect(ptToMm(pdf.boxes[0][0])).toBe(80);
@@ -106,7 +109,7 @@ test.describe('ใบเสนอราคา', () => {
     // Preview → A5 → print.
     await page.locator('.data-table tbody tr').first().getByTitle('ดู / PDF').click();
     const modal = page.locator('.modal');
-    await expect(modal.locator('[data-print-section="header"]')).toContainText('ใบเสนอราคา');
+    await expect(printPreview(page).locator('[data-print-section="header"]')).toContainText('ใบเสนอราคา');
     await modal.getByLabel('ขนาดกระดาษสำหรับพิมพ์').selectOption('A5');
     // Receipt-printer sizes are not offered for quotations.
     await expect(modal.getByLabel('ขนาดกระดาษสำหรับพิมพ์').locator('option[value="80mm"]')).toHaveCount(0);
@@ -142,6 +145,7 @@ test.describe('ใบเสนอราคา', () => {
     }));
     await createQuotation(page, { rows });
     await page.locator('.data-table tbody tr').first().getByTitle('พิมพ์').click();
+    await page.locator('.modal').getByRole('button', { name: 'พิมพ์ (A4)' }).click();
     const frame = await waitForPrintFrame(page);
     const sheets = await measureSheets(frame);
     expect(sheets.length).toBeGreaterThan(1);
@@ -221,8 +225,9 @@ test.describe('ใบลดหนี้ / ใบเพิ่มหนี้', ()
     await page.locator('.data-table tbody tr').first().getByTitle('ดู / PDF').click();
     const preview = page.locator('.modal');
     await expect(preview).toContainText('ใบลดหนี้');
-    await expect(preview).toContainText('ปรับปรุงจากใบลดหนี้/ใบเพิ่มหนี้ก่อนหน้า');
-    await expect(preview).toContainText('INV-000001');
+    const sheet0 = printPreview(page).locator('.print-page').first();
+    await expect(sheet0).toContainText('ปรับปรุงจากใบลดหนี้/ใบเพิ่มหนี้ก่อนหน้า');
+    await expect(sheet0).toContainText('INV-000001');
 
     const pdf = await downloadPdf(page, preview.getByRole('button', { name: 'บันทึก PDF' }), 'credit-note');
     expect(pdf.name).toBe('ใบลดหนี้ CN-000002.pdf');

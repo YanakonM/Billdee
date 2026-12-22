@@ -2,14 +2,14 @@ import { useState, useEffect, useRef } from 'react';
 import Header from '../components/Layout/Header';
 import Modal from '../components/Common/Modal';
 import ThaiDateInput from '../components/Common/ThaiDateInput';
-import PaperSizeSelect from '../components/Common/PaperSizeSelect';
 import CustomerPicker from '../components/Invoice/CustomerPicker';
 import LineItemsCard from '../components/Invoice/LineItemsCard';
-import QuotationPrintLayout from '../components/Print/QuotationPrintLayout';
+import PrintPreviewPanel from '../components/Print/PrintPreviewPanel';
 import { db, getNextQuotationNumber, reserveDocumentNumber, updateStock } from '../db/database';
 import { useApp } from '../context/AppContext';
 import { useLineItems } from '../hooks/useLineItems';
 import { useDocumentExport } from '../hooks/useDocumentExport';
+import { usePrintFont } from '../hooks/usePrintFont';
 import { formatNumber, formatDateShort, formatDateThai, getToday, toLocalDateKey, bahtText } from '../utils/helpers';
 import { calculateInvoiceTotals, documentItems, findItemProblem, itemProblemMessage, roundMoney, toNumber } from '../utils/invoiceCalc';
 import { FULL_PAGE_PAPER_OPTIONS, fullPagePaper, isThermalPaper, printHtml } from '../utils/print';
@@ -68,6 +68,8 @@ export default function Quotations() {
   const [company, setCompany] = useState({});
   const [bank, setBank] = useState({});
   const [paperSize, setPaperSize] = useState('A4');
+  const { fontFor, setFontFor } = usePrintFont();
+  const fontPx = fontFor(paperSize);
 
   // Preview (a saved quotation, or the form being edited)
   const [preview, setPreview] = useState(null);
@@ -383,7 +385,7 @@ export default function Quotations() {
   function documentOptions(qt) {
     const name = `ใบเสนอราคา ${qt.quotationNumber || ''}`.trim();
     return {
-      html: buildQuotationPrintHtml({ data: printData(qt), paperSize, title: name }),
+      html: buildQuotationPrintHtml({ data: printData(qt), paperSize, fontPx, title: name }),
       filename: pdfFileName('ใบเสนอราคา', qt.quotationNumber),
       title: name,
     };
@@ -434,7 +436,6 @@ export default function Quotations() {
       footer={preview && (
         <>
           <button className="btn btn-outline" onClick={() => setPreview(null)}>ปิด</button>
-          <PaperSizeSelect value={paperSize} onChange={changePaperSize} options={FULL_PAGE_PAPER_OPTIONS} size="md" />
           <button className="btn btn-outline" onClick={() => handleShare(preview)} disabled={!!exportBusy} title="แชร์เป็นไฟล์ PDF">
             <Share2 size={18} /> {exportBusy === 'share' ? 'กำลังเตรียม...' : 'แชร์'}
           </button>
@@ -448,9 +449,14 @@ export default function Quotations() {
       )}
     >
       {preview && (
-        <div className="print-preview-stack">
-          <QuotationPrintLayout data={printData(preview)} paperSize={paperSize} />
-        </div>
+        <PrintPreviewPanel
+          html={documentOptions(preview).html}
+          paperSize={paperSize}
+          onPaperSizeChange={changePaperSize}
+          paperOptions={FULL_PAGE_PAPER_OPTIONS}
+          fontPx={fontPx}
+          onFontPxChange={px => setFontFor(paperSize, px)}
+        />
       )}
     </Modal>
   );
@@ -617,7 +623,7 @@ export default function Quotations() {
                           <button className="btn btn-ghost btn-sm" onClick={() => openEdit(qt)} title="แก้ไข"><Edit2 size={16} /></button>
                         )}
                         <button className="btn btn-ghost btn-sm" onClick={() => setPreview(qt)} title="ดู / PDF"><Eye size={16} /></button>
-                        <button className="btn btn-ghost btn-sm" onClick={() => handlePrint(qt)} title="พิมพ์"><Printer size={16} /></button>
+                        <button className="btn btn-ghost btn-sm" onClick={() => setPreview(qt)} title="พิมพ์"><Printer size={16} /></button>
                         <button className="btn btn-ghost btn-sm" onClick={() => handleDelete(qt)} title="ลบ"><Trash2 size={16} /></button>
                       </div>
                     </td>

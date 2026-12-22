@@ -7,11 +7,12 @@ export const wrap = { overflowWrap: 'anywhere', wordBreak: 'normal', minWidth: 0
 const px = n => `${n}px`;
 
 // Typography, spacing and colours of the printed documents for one paper
-// size. Shared by the invoice, quotation and credit/debit note layouts so all
+// size and item text size (`fontPx`, the paper's default when left out).
+// Shared by the invoice, quotation and credit/debit note layouts so all
 // documents look like one family. The sizes come from
 // getInvoiceLayoutMetrics(), which the paginator's estimate reads too.
-export function getPrintTheme(paperSize = 'A4') {
-  const m = getInvoiceLayoutMetrics(paperSize);
+export function getPrintTheme(paperSize = 'A4', fontPx) {
+  const m = getInvoiceLayoutMetrics(paperSize, fontPx);
   const { dotMatrix, narrow } = m;
   const cellPad = `${m.cellPadY}px ${m.cellPadX}px`;
   const borderLight = dotMatrix ? '#777' : '#e2e8f0';
@@ -21,6 +22,8 @@ export function getPrintTheme(paperSize = 'A4') {
   return {
     ...m,
     paperSize,
+    // A fixed spacing (px at the default text size), scaled like the rest.
+    px: n => px(Math.max(0.5, Math.round(n * m.scale * 2) / 2)),
     cellPad,
     small: px(m.smallPx),
     tiny: px(m.tinyPx),

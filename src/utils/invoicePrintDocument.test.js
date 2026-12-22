@@ -43,6 +43,18 @@ describe('ใบเสร็จ/ใบกำกับภาษี', () => {
     expect(html).toContain('&lt;script&gt;');
   });
 
+  it('ใช้ขนาดตัวอักษรที่เลือกก่อนพิมพ์ ทั้งใบเสร็จ ใบเสนอราคา และใบลดหนี้', () => {
+    const pageFont = html => html.match(/class="invoice-paper print-page"[^>]*style="font-size:([\d.]+)px/)?.[1];
+    expect(pageFont(buildInvoicePrintHtml({ data: invoice, paperSize: 'A4' }))).toBe('13');
+    expect(pageFont(buildInvoiceHtmlForPaper(invoice, 'A4', { fontPx: 11.5 }))).toBe('11.5');
+    expect(pageFont(buildInvoiceHtmlForPaper(invoice, '9x11', { fontPx: 21 }))).toBe('21');
+    expect(pageFont(buildQuotationPrintHtml({ data: quotationToPrintData({ items: invoice.items, company }), paperSize: 'A5', fontPx: 14 }))).toBe('14');
+    expect(pageFont(buildCreditNotePrintHtml({ data: creditNoteToPrintData({ company }), paperSize: 'A4', fontPx: 15 }))).toBe('15');
+    // Out of range → the paper's largest size; slips keep their own sizes.
+    expect(pageFont(buildInvoiceHtmlForPaper(invoice, 'A4', { fontPx: 40 }))).toBe('19');
+    expect(buildInvoiceHtmlForPaper(invoice, '80mm', { fontPx: 20 })).toContain('data-receipt-root');
+  });
+
   it('กระดาษ 58/80mm ได้สลิปใบเสร็จ ไม่ใช่หน้ากระดาษเต็ม', () => {
     const html = buildInvoiceHtmlForPaper(invoice, '58mm');
     expect(html).toContain('data-receipt-root');
